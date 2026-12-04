@@ -2,11 +2,13 @@ import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, Animated, Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthSession } from "./data/authStore";
 import ScalePressable from "./components/ScalePressable";
 import SkeletonBlock from "./components/SkeletonBlock";
 import EventEditor from "./components/EventEditor";
-import EventReport from "./components/EventReport";
+import EventParticipants from "./components/EventParticipants";
+import PrivateParticipation from "./components/PrivateParticipation";
 import { cancelEncontro, joinEncontro, leaveEncontro, loadEncontroById, useEncontros, useEncontrosStatus } from "./data/encontrosStore";
 import { type EncontroTipo } from "./data/mockEncontros";
 import AvaliacaoInfo, { getMedalhaAvaliacao } from "./components/AvaliacaoInfo";
@@ -34,6 +36,8 @@ export default function Detalhes() {
   const infoAnimation = useEntranceAnimation({ delay: 120, distance: 24, scaleFrom: 0.99 });
   const contentAnimation = useEntranceAnimation({ delay: 200, distance: 28, scaleFrom: 0.99 });
   const ctaAnimation = useEntranceAnimation({ delay: 290, distance: 28, scaleFrom: 0.99 });
+  const insets = useSafeAreaInsets();
+  const voltar = () => router.canGoBack() ? router.back() : router.replace("/tabs");
   const session = useAuthSession();
   const encontros = useEncontros();
   const { isLoading, isInitialized } = useEncontrosStatus();
@@ -77,7 +81,7 @@ export default function Detalhes() {
       <View style={styles.emptyContainer}>
         <Text style={styles.emptyTitle}>Encontro nao encontrado</Text>
         <Text style={styles.emptyText}>Esse encontro pode ter sido removido da lista local.</Text>
-        <ScalePressable style={styles.backButton} onPress={() => router.back()} pressedScale={0.97}>
+        <ScalePressable style={styles.backButton} onPress={voltar} pressedScale={0.97}>
           <Text style={styles.backButtonText}>Voltar</Text>
         </ScalePressable>
       </View>
@@ -137,10 +141,7 @@ export default function Detalhes() {
       <ScrollView showsVerticalScrollIndicator={false}>
         <Animated.View style={[styles.heroContainer, heroAnimation]}>
           <Image source={{ uri: imageSource }} style={styles.heroImage} />
-          <ScalePressable style={styles.heroBack} onPress={() => router.back()} pressedScale={0.94}>
-            <Ionicons name="arrow-back" size={18} color="#0F172A" />
-          </ScalePressable>
-        </Animated.View>
+</Animated.View>
 
         <View style={styles.content}>
           <Animated.View style={infoAnimation}>
@@ -148,6 +149,7 @@ export default function Detalhes() {
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{tipoLabel[encontro.tipo]}</Text>
               </View>
+              {encontro.isPrivate ? <View style={styles.badge}><Text style={styles.badgeText}>Privado · aprovação necessária</Text></View> : null}
               <View style={[styles.badge, encontro.preco === "gratis" ? styles.freeBadge : styles.paidBadge]}>
                 <Text style={[styles.badgeText, encontro.preco === "gratis" ? styles.freeText : styles.paidText]}>
                   {encontro.preco === "gratis" ? "Gratis" : "Pago"}
@@ -186,6 +188,7 @@ export default function Detalhes() {
               <Ionicons name="people-outline" size={16} color="#475569" />
               <Text style={styles.infoText}>{`${encontro.participantes}/${encontro.capacidade} participantes`}</Text>
             </View>
+            <EventParticipants eventId={encontro.id} canView={Boolean(encontro.isJoined || encontro.isOwner)} count={encontro.participantes} />
             <View style={styles.infoRow}>
               <Ionicons
                 name={vagasRestantes > 0 ? "checkmark-circle-outline" : "close-circle-outline"}
@@ -200,7 +203,6 @@ export default function Detalhes() {
 
           <Animated.View style={contentAnimation}>
             <Text style={styles.sectionTitle}>Sobre o encontro</Text>
-            {session.user ? <EventReport key={`${encontro.id}:${session.user.id}`} eventId={encontro.id} /> : null}
             <Text style={styles.description}>{encontro.descricao}</Text>
             <View style={styles.tagsRow}>
               {encontro.comunidadeTags.map((tag) => (
@@ -212,6 +214,7 @@ export default function Detalhes() {
           </Animated.View>
 
           <Animated.View style={[styles.ctaCard, ctaAnimation]}>
+            {encontro.isPrivate ? <PrivateParticipation eventId={encontro.id} isOwner={!!encontro.isOwner} isJoined={!!encontro.isJoined} unavailable={unavailable} full={vagasRestantes <= 0} onChanged={() => void loadEncontroById(encontro.id)} /> : null}
             {encontro.isOwner ? (
               <View>
                 <Text style={styles.ownerButtonText}>{unavailable ? "Este encontro não aceita mais alterações" : "Você está organizando este encontro"}</Text>
@@ -220,7 +223,7 @@ export default function Detalhes() {
                   <Text style={styles.leaveButtonText}>{isSubmitting ? "Atualizando..." : "Cancelar encontro"}</Text>
                 </ScalePressable> : null}
               </View>
-            ) : (
+            ) : encontro.isPrivate && !encontro.isJoined ? null : (
               <ScalePressable
                 style={[
                   styles.ctaButton,
@@ -242,14 +245,19 @@ export default function Detalhes() {
                 </Text>
               </ScalePressable>
             )}
-            <Text style={styles.ctaHint}>
+            {(!encontro.isPrivate || encontro.isJoined || encontro.isOwner) ? <Text style={styles.ctaHint}>
               {unavailable ? "Consulte o estado deste encontro em Meus encontros." : encontro.isJoined
                 ? "Sua vaga esta confirmada. Se sair agora, outra pessoa podera ocupar esse lugar."
                 : "Entre para aparecer em Meus encontros e acompanhar a organizacao com o host."}
-            </Text>
+            </Text> : null}
           </Animated.View>
         </View>
       </ScrollView>
+      <View style={[styles.heroBackPosition, { top: insets.top + 10 }]}>
+        <ScalePressable accessibilityRole="button" accessibilityLabel="Voltar" style={styles.heroBack} onPress={voltar} pressedScale={0.94}>
+          <Ionicons name="arrow-back" size={22} color="#0F172A" />
+        </ScalePressable>
+      </View>
     </View>
   );
 }
@@ -267,13 +275,11 @@ const styles = StyleSheet.create({
     height: 260,
     backgroundColor: "#E2E8F0",
   },
+  heroBackPosition: { position: "absolute", left: 16, zIndex: 10 },
   heroBack: {
-    position: "absolute",
-    top: 16,
-    left: 16,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: "rgba(255,248,242,0.95)",
     alignItems: "center",
     justifyContent: "center",
@@ -288,6 +294,7 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
   badges: {
+    flexWrap: "wrap",
     flexDirection: "row",
     gap: 8,
     marginBottom: 10,

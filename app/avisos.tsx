@@ -29,8 +29,11 @@ export default function Avisos() {
 
   if (!session.user) return <Redirect href="/login" />;
 
-  function open(notice: UserNotice) {
-    if (!notice.readAtUtc) void markNoticeRead(notice.id).catch(() => Alert.alert("Aviso", "O encontro foi aberto, mas não foi possível marcar o aviso como lido."));
+  async function open(notice: UserNotice) {
+    if (!notice.readAtUtc) {
+      try { await markNoticeRead(notice.id); }
+      catch { Alert.alert("Aviso", "Não foi possível marcar o aviso como lido."); }
+    }
     router.push({ pathname: "/detalhes", params: { id: notice.eventId } });
   }
 
@@ -38,8 +41,8 @@ export default function Avisos() {
     <View style={styles.header}><Text style={styles.title}>Avisos dos encontros</Text><Button title="Voltar" onPress={() => router.back()} /></View>
     {loading ? <ActivityIndicator /> : error ? <View style={styles.header}><Text accessibilityRole="alert">{error}</Text><Button title="Tentar novamente" onPress={() => setRefresh((value) => value + 1)} /></View> :
       <ScrollView contentContainerStyle={styles.content}>
-        <Text>Até 100 avisos mais recentes de alterações e cancelamentos.</Text>
-        {notices.length === 0 ? <Text>Nenhum aviso por enquanto.</Text> : notices.map((notice) => <Pressable key={notice.id} style={styles.card} onPress={() => open(notice)} accessibilityRole="button">
+        <Text>Até 100 avisos recentes sobre seus encontros e participantes.</Text>
+        {notices.length === 0 ? <Text>Nenhum aviso por enquanto.</Text> : notices.map((notice) => <Pressable key={notice.id} style={styles.card} onPress={() => void open(notice)} accessibilityRole="button">
           <Text style={styles.label}>{notice.readAtUtc ? "Lido" : "Novo aviso"}</Text>
           <Text>{notice.message}</Text><Text>{new Date(notice.createdAtUtc).toLocaleString("pt-BR")}</Text>
           <Text style={styles.label}>Ver encontro</Text>

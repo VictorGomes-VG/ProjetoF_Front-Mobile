@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { type Encontro, type NovoEncontroInput } from "../data/mockEncontros";
 
 type EventApiResponse = {
+  isPrivate?: boolean;
   pinEmoji?: string;
   state: string;
   version: number;
@@ -86,6 +87,17 @@ export type AuthPayload = {
 
 export type UpdateProfileInput = Pick<UserProfile, "fullName" | "city" | "bio" | "interests">;
 
+export type ParticipationRequest = { userId: string; name: string; createdAtUtc: string };
+export async function getMyRequest(eventId: string) { return requestJson<{ status: string | null }>(`/api/events/${eventId}/requests/mine`, { auth: true }); }
+export async function requestParticipation(eventId: string) { return requestJson<{ status: string }>(`/api/events/${eventId}/requests`, { auth: true, method: "POST" }); }
+export async function getParticipationRequests(eventId: string) { return requestJson<ParticipationRequest[]>(`/api/events/${eventId}/requests`, { auth: true }); }
+export async function decideParticipation(eventId: string, userId: string, approved: boolean) { return requestJson<void>(`/api/events/${eventId}/requests/${userId}/decision`, { auth: true, method: "POST", body: JSON.stringify({ approved }) }); }
+
+export type EventParticipant = { id: string; fullName: string; photoUrl?: string | null };
+export async function fetchEventParticipants(eventId: string) {
+  return requestJson<EventParticipant[]>(`/api/events/${encodeURIComponent(eventId)}/participants`, { auth: true });
+}
+
 export type UserNotice = { id: string; eventId: string; message: string; createdAtUtc: string; readAtUtc: string | null };
 export async function fetchNotices() {
   return requestJson<UserNotice[]>("/api/notices", { auth: true });
@@ -137,6 +149,7 @@ function resolveBaseUrl() {
 
 function normalizeEncontro(item: EventApiResponse): Encontro {
   return {
+    isPrivate: item.isPrivate ?? false,
     pinEmoji: item.pinEmoji || "📍",
     state: item.state,
     version: item.version,
@@ -171,6 +184,7 @@ function normalizeEncontro(item: EventApiResponse): Encontro {
 
 function toEventPayload(input: NovoEncontroInput) {
   return {
+    isPrivate: input.isPrivate ?? false,
     pinEmoji: input.pinEmoji ?? "📍",
     timeZoneId: input.timeZoneId ?? "America/Sao_Paulo",
     capacity: input.capacidade,

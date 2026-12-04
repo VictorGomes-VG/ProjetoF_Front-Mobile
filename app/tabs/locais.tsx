@@ -9,6 +9,7 @@ import { type Encontro } from "../data/mockEncontros";
 import FloatingCreateButton from "../components/FloatingCreateButton";
 import { friendsZoneTheme as theme } from "../theme";
 import { useAuthSession } from "../data/authStore";
+import { useUnreadNotices } from "../hooks/useUnreadNotices";
 
 type MeuEncontro = Encontro & { status: "Criado por você" | "Confirmado" };
 const diasSemana = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -16,6 +17,7 @@ const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1)
 
 export default function MeusEncontros() {
   const session = useAuthSession();
+  const unread = useUnreadNotices();
   const [meusEncontros, setMeusEncontros] = useState<MeuEncontro[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export default function MeusEncontros() {
 
   return <SafeAreaView style={styles.container}>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}><View><Text style={styles.eyebrow}>SUA AGENDA</Text><Text style={styles.heading}>Meus encontros</Text><Text style={styles.subheading}>Seus planos, todos em um só lugar.</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Ver avisos dos encontros" onPress={() => router.push("../avisos")} style={styles.notice}><Ionicons name="notifications-outline" size={22} color={theme.colors.secondary} /></Pressable></View>
+      <View style={styles.header}><View><Text style={styles.eyebrow}>SUA AGENDA</Text><Text style={styles.heading}>Meus encontros</Text><Text style={styles.subheading}>Seus planos, todos em um só lugar.</Text></View><Pressable accessibilityRole="button" accessibilityLabel={unread ? `Ver avisos dos encontros, ${unread} não lidos` : "Ver avisos dos encontros"} onPress={() => router.push("../avisos")} style={styles.notice}><Ionicons name="notifications-outline" size={22} color={theme.colors.secondary} />{unread > 0 ? <View style={styles.noticeBadge}><Text style={styles.noticeBadgeText}>{unread > 99 ? "99+" : unread}</Text></View> : null}</Pressable></View>
       <View style={styles.calendar}>
         <View style={styles.monthRow}><View><Text style={styles.monthLabel}>CALENDÁRIO</Text><Text style={styles.monthTitle}>{tituloMes.charAt(0).toUpperCase() + tituloMes.slice(1)}</Text></View><View style={styles.arrows}><Pressable accessibilityRole="button" accessibilityLabel="Mês anterior" onPress={() => mudarMes(-1)} style={styles.arrow}><Ionicons name="chevron-back" size={20} color={theme.colors.text} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Próximo mês" onPress={() => mudarMes(1)} style={styles.arrow}><Ionicons name="chevron-forward" size={20} color={theme.colors.text} /></Pressable></View></View>
         <View style={styles.weekRow}>{diasSemana.map((dia) => <Text key={dia} style={styles.weekDay}>{dia}</Text>)}</View>
@@ -81,6 +83,8 @@ const styles = StyleSheet.create({
   heading: { color: theme.colors.text, fontSize: 27, fontWeight: "800" },
   subheading: { color: theme.colors.textMuted, fontSize: 13, marginTop: 4 },
   notice: { width: 44, height: 44, borderRadius: 15, backgroundColor: theme.colors.secondarySoft, alignItems: "center", justifyContent: "center" },
+  noticeBadge: { position: "absolute", right: -5, top: -5, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4, backgroundColor: "#D63D46", alignItems: "center", justifyContent: "center" },
+  noticeBadgeText: { fontSize: 10, color: "#fff", fontWeight: "800" },
   calendar: { backgroundColor: theme.colors.surface, borderRadius: 24, padding: 18, borderWidth: 1, borderColor: theme.colors.border, ...theme.shadows.card },
   monthRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 22 },
   monthLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 1, color: theme.colors.textMuted, marginBottom: 4 },

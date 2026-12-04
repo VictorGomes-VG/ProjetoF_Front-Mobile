@@ -4,6 +4,7 @@ import { Redirect, Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthSession } from "../data/authStore";
 import { friendsZoneTheme } from "../theme";
+import { useUnreadNotices } from "../hooks/useUnreadNotices";
 
 export const unstable_settings = {
   initialRouteName: "buscar",
@@ -51,6 +52,7 @@ function TabIcon({
 
 export default function Layout() {
   const session = useAuthSession();
+  const unread = useUnreadNotices();
 
   if (!session.isInitialized) {
     return null;
@@ -102,6 +104,7 @@ export default function Layout() {
         name="locais"
         options={{
           title: "Meus encontros",
+          tabBarBadge: unread > 0 ? (unread > 99 ? "99+" : unread) : undefined,
           tabBarIcon: ({ color, size, focused }) => (
             <TabIcon focused={focused} color={color} size={size} activeName="calendar" inactiveName="calendar-outline" />
           ),

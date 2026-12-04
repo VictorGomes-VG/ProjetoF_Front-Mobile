@@ -289,6 +289,7 @@ export default function CriarEncontro() {
   const [tipo, setTipo] = useState<EncontroTipo>("networking");
   const [comunidadeTags, setComunidadeTags] = useState<string[]>(["Tech"]);
   const [preco, setPreco] = useState<EncontroPreco>("gratis");
+  const [isPrivate, setIsPrivate] = useState(false);
   const [selectedCoordinate, setSelectedCoordinate] = useState<{ latitude: number; longitude: number } | null>(null);
   const [draftCoordinate, setDraftCoordinate] = useState(DEFAULT_COORDINATE);
   const [draftAddress, setDraftAddress] = useState("Procure um endereco ou mova o pin no mapa.");
@@ -553,6 +554,7 @@ export default function CriarEncontro() {
         tipo,
         comunidadeTags,
         pinEmoji,
+        isPrivate,
         preco,
         data: data.trim(),
         hora: hora.trim(),
@@ -843,6 +845,11 @@ export default function CriarEncontro() {
             </View>
             {comunidadeState.invalid ? <Text style={styles.errorText}>{comunidadeState.message}</Text> : null}
 
+            <Text style={styles.label}>Quem pode participar?</Text>
+            <View style={styles.chipsRow}>
+              {[{ label: "Público", value: false }, { label: "Privado", value: true }].map((option) => <ScalePressable key={option.label} accessibilityRole="button" accessibilityState={{ selected: isPrivate === option.value }} onPress={() => setIsPrivate(option.value)} style={[styles.chip, isPrivate === option.value && styles.chipActive]}><Text style={[styles.chipText, isPrivate === option.value && styles.chipTextActive]}>{option.label}</Text></ScalePressable>)}
+            </View>
+            <Text style={styles.fieldHint}>{isPrivate ? "O encontro aparece no mapa. Você aprova ou recusa cada solicitação." : "Pessoas podem entrar diretamente enquanto houver vagas."}</Text>
             <Text style={styles.label}>Preco</Text>
             <View style={styles.chipsRow}>
               {precos.map((item) => (
@@ -1248,6 +1255,7 @@ const styles = StyleSheet.create({
     gap: 8,
     ...shadows.card,
   },
+  fieldHint: { fontSize: 12, color: "#64748B", lineHeight: 18, marginTop: 6 },
   sectionTitle: {
     color: colors.text,
     fontSize: 16,

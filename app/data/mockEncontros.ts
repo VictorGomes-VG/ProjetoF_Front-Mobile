@@ -3,6 +3,7 @@ export type EncontroTipo = "esporte" | "networking" | "games" | "musica" | "cafe
 export type EncontroPreco = "gratis" | "pago";
 
 export type Encontro = {
+  isPrivate?: boolean;
   pinEmoji?: string;
   state?: string;
   version?: number;
@@ -35,6 +36,7 @@ export type Encontro = {
 };
 
 export type NovoEncontroInput = {
+  isPrivate?: boolean;
   pinEmoji?: string;
   timeZoneId?: string;
   titulo: string;
