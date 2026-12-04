@@ -1,374 +1,147 @@
-import { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Animated,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { useState } from "react";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
 import { login, register, useAuthSession } from "./data/authStore";
 import { hydrateEncontros, resetEncontrosState } from "./data/encontrosStore";
-import ScalePressable from "./components/ScalePressable";
 import { interestsCatalog } from "./data/interestsCatalog";
-import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
 import { friendsZoneTheme } from "./theme";
 
-const demoCredentials = {
-  email: "marina@friendszone.app",
-  password: "123456",
-};
+const colors = friendsZoneTheme.colors;
 
 export default function Login() {
   const session = useAuthSession();
-  const heroAnimation = useEntranceAnimation({ delay: 40, distance: 26, scaleFrom: 0.99 });
-  const cardAnimation = useEntranceAnimation({ delay: 150, distance: 34, scaleFrom: 0.97 });
   const [isRegisterMode, setIsRegisterMode] = useState(false);
-  const [fullName, setFullName] = useState("Victor");
-  const [city, setCity] = useState("Sao Paulo");
-  const [bio, setBio] = useState("Buscando novas amizades, roles leves e conversas boas.");
-  const [interests, setInterests] = useState<string[]>(["Cafe", "Networking", "Cinema"]);
-  const [email, setEmail] = useState(demoCredentials.email);
-  const [password, setPassword] = useState(demoCredentials.password);
+  const [fullName, setFullName] = useState("");
+  const [city, setCity] = useState("");
+  const [bio, setBio] = useState("");
+  const [interests, setInterests] = useState<string[]>([]);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [inviteToken, setInviteToken] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [validationError, setValidationError] = useState("");
 
-  const registerBlockAnimation = useEntranceAnimation({ delay: 40, duration: 360, distance: 16, scaleFrom: 0.99 });
-  const registerBlockStyle = useMemo(
-    () => ({
-      opacity: registerBlockAnimation.opacity,
-      transform: registerBlockAnimation.transform,
-      maxHeight: isRegisterMode ? 420 : 0,
-      overflow: "hidden" as const,
-    }),
-    [isRegisterMode, registerBlockAnimation.opacity, registerBlockAnimation.transform]
-  );
+  if (!session.isInitialized) return <View style={styles.loading}><ActivityIndicator size="large" color={colors.secondary} /></View>;
+  if (session.user) return <Redirect href="/tabs" />;
 
-  if (!session.isInitialized) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#0B5ED7" />
-      </View>
-    );
-  }
-
-  if (session.user) {
-    return <Redirect href="/tabs" />;
+  function selectMode(registerMode: boolean) {
+    setIsRegisterMode(registerMode);
+    setValidationError("");
   }
 
   async function handleSubmit() {
-    if (!email.trim() || !password.trim()) {
-      Alert.alert("Campos obrigatorios", "Preencha email e senha.");
-      return;
-    }
-
-    if (isRegisterMode && (!fullName.trim() || !city.trim() || !bio.trim())) {
-      Alert.alert("Campos obrigatorios", "Preencha nome, cidade e bio para criar sua conta.");
-      return;
-    }
-
-    if (isRegisterMode && interests.length === 0) {
-      Alert.alert("Interesses", "Selecione pelo menos um interesse para montar seu perfil.");
-      return;
-    }
-
+    if (session.isLoading) return;
+    const missing: string[] = [];
+    if (isRegisterMode && !fullName.trim()) missing.push("nome");
+    if (isRegisterMode && !city.trim()) missing.push("cidade");
+    if (isRegisterMode && !bio.trim()) missing.push("sobre você");
+    if (isRegisterMode && interests.length === 0) missing.push("interesse");
+    if (!email.trim()) missing.push("e-mail");
+    if (!password) missing.push("senha");
+    if (isRegisterMode && !inviteToken.trim()) missing.push("convite");
+    if (missing.length) { setValidationError(`Preencha: ${missing.join(", ")}.`); return; }
+    if (isRegisterMode && (password.length < 10 || password.length > 128)) { setValidationError("A senha deve ter entre 10 e 128 caracteres."); return; }
+    setValidationError("");
     try {
-      if (isRegisterMode) {
-        await register({
-          fullName: fullName.trim(),
-          email: email.trim(),
-          password: password.trim(),
-          city: city.trim(),
-          bio: bio.trim(),
-          interests,
-        });
-      } else {
-        await login(email.trim(), password.trim());
-      }
-
+      if (isRegisterMode) await register({ fullName: fullName.trim(), email: email.trim(), password, inviteToken: inviteToken.trim(), city: city.trim(), bio: bio.trim(), interests });
+      else await login(email.trim(), password);
       resetEncontrosState();
       await hydrateEncontros(true);
       router.replace("/tabs");
     } catch (error) {
-      Alert.alert("Nao foi possivel continuar", error instanceof Error ? error.message : "Tente novamente.");
+      Alert.alert("Não foi possível continuar", error instanceof Error ? error.message : "Tente novamente.");
     }
   }
 
-  function fillDemoAccount() {
-    setIsRegisterMode(false);
-    setEmail(demoCredentials.email);
-    setPassword(demoCredentials.password);
-  }
-
-  return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.container}>
-      <Animated.View style={heroAnimation}>
-        <Text style={styles.kicker}>FriendsZone MVP</Text>
-        <Text style={styles.title}>Encontre sua proxima conexao no seu bairro.</Text>
-        <Text style={styles.subtitle}>
-          Entre com uma conta seedada ou crie sua conta para listar, criar e participar de encontros.
-        </Text>
-      </Animated.View>
-
-      <Animated.View style={[styles.card, cardAnimation]}>
-        <View style={styles.toggleRow}>
-          <ScalePressable
-            style={[styles.toggleButton, !isRegisterMode && styles.toggleButtonActive]}
-            onPress={() => setIsRegisterMode(false)}
-            pressedScale={0.98}
-          >
-            <Text style={[styles.toggleText, !isRegisterMode && styles.toggleTextActive]}>Entrar</Text>
-          </ScalePressable>
-          <ScalePressable
-            style={[styles.toggleButton, isRegisterMode && styles.toggleButtonActive]}
-            onPress={() => setIsRegisterMode(true)}
-            pressedScale={0.98}
-          >
-            <Text style={[styles.toggleText, isRegisterMode && styles.toggleTextActive]}>Criar conta</Text>
-          </ScalePressable>
+  return <SafeAreaView style={styles.safe}>
+    <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.page}>
+        <View style={styles.brandRow}>
+          <View style={styles.brandIcon}><Ionicons name="people" size={21} color="#FFFFFF" /></View>
+          <View><Text style={styles.brandName}>friendszone<Text style={styles.brandDot}>.</Text></Text><Text style={styles.brandCaption}>BONS ENCONTROS COMEÇAM AQUI</Text></View>
         </View>
-
-        <Animated.View style={registerBlockStyle}>
-          {isRegisterMode && (
-            <>
-            <Text style={styles.label}>Nome completo</Text>
-            <TextInput value={fullName} onChangeText={setFullName} style={styles.input} placeholder="Seu nome" />
-
-            <Text style={styles.label}>Cidade</Text>
-            <TextInput value={city} onChangeText={setCity} style={styles.input} placeholder="Sua cidade" />
-
-            <Text style={styles.label}>Bio</Text>
-            <TextInput
-              value={bio}
-              onChangeText={setBio}
-              style={[styles.input, styles.multiline]}
-              placeholder="Conte um pouco sobre voce"
-              multiline
-            />
-
-            <Text style={styles.label}>Interesses</Text>
-            <View style={styles.interestsWrap}>
-              {interestsCatalog.map((interest) => {
-                const selected = interests.includes(interest);
-                return (
-                  <ScalePressable
-                    key={interest}
-                    style={[styles.interestChip, selected && styles.interestChipActive]}
-                    onPress={() =>
-                      setInterests((current) =>
-                        current.includes(interest)
-                          ? current.filter((item) => item !== interest)
-                          : [...current, interest]
-                      )
-                    }
-                    pressedScale={0.96}
-                  >
-                    <Text style={[styles.interestChipText, selected && styles.interestChipTextActive]}>{interest}</Text>
-                  </ScalePressable>
-                );
-              })}
-            </View>
-            </>
-          )}
-        </Animated.View>
-
-        <Text style={styles.label}>Email</Text>
-        <TextInput
-          value={email}
-          onChangeText={setEmail}
-          style={styles.input}
-          placeholder="voce@email.com"
-          autoCapitalize="none"
-          keyboardType="email-address"
-        />
-
-        <Text style={styles.label}>Senha</Text>
-        <TextInput
-          value={password}
-          onChangeText={setPassword}
-          style={styles.input}
-          placeholder="Sua senha"
-          secureTextEntry
-        />
-
-        {session.error ? <Text style={styles.errorText}>{session.error}</Text> : null}
-
-        <ScalePressable
-          style={[styles.primaryButton, session.isLoading && styles.primaryButtonDisabled]}
-          onPress={() => void handleSubmit()}
-          disabled={session.isLoading}
-          pressedScale={0.97}
-        >
-          {session.isLoading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.primaryButtonText}>{isRegisterMode ? "Criar conta" : "Entrar agora"}</Text>
-          )}
-        </ScalePressable>
-
-        <ScalePressable style={styles.secondaryButton} onPress={fillDemoAccount} pressedScale={0.98}>
-          <Text style={styles.secondaryButtonText}>Usar conta demo</Text>
-        </ScalePressable>
-
-        <Text style={styles.helperText}>Conta pronta para teste: marina@friendszone.app / 123456</Text>
-      </Animated.View>
+        <View style={styles.hero}>
+          <View style={styles.eyebrow}><View style={styles.eyebrowDot} /><Text style={styles.eyebrowText}>CONEXÕES NA VIDA REAL</Text></View>
+          <Text style={styles.title}>Sua próxima boa história começa <Text style={styles.titleAccent}>com um encontro.</Text></Text>
+          <Text style={styles.subtitle}>Encontre pessoas, atividades e novos motivos para sair de casa.</Text>
+        </View>
+        <View style={styles.card}>
+          <View style={styles.toggleRow} accessibilityRole="tablist">
+            <Pressable accessibilityRole="tab" accessibilityState={{ selected: !isRegisterMode }} onPress={() => selectMode(false)} style={[styles.toggleButton, !isRegisterMode && styles.toggleButtonActive]}><Text style={[styles.toggleText, !isRegisterMode && styles.toggleTextActive]}>Entrar</Text></Pressable>
+            <Pressable accessibilityRole="tab" accessibilityState={{ selected: isRegisterMode }} onPress={() => selectMode(true)} style={[styles.toggleButton, isRegisterMode && styles.toggleButtonActive]}><Text style={[styles.toggleText, isRegisterMode && styles.toggleTextActive]}>Criar conta</Text></Pressable>
+          </View>
+          <View style={styles.sectionIntro}>
+            <Text style={styles.cardTitle}>{isRegisterMode ? "Vamos começar?" : "Que bom ter você aqui"}</Text>
+            <Text style={styles.cardSubtitle}>{isRegisterMode ? "Conte um pouco sobre você para encontrar sua turma." : "Entre na sua conta para descobrir o que acontece perto de você."}</Text>
+          </View>
+          {isRegisterMode ? <View style={styles.fields}>
+            <View style={styles.field}><Text style={styles.label}>Nome completo</Text><TextInput accessibilityLabel="Nome completo" value={fullName} onChangeText={setFullName} style={styles.input} placeholder="Como podemos chamar você?" placeholderTextColor={colors.textSoft} autoCapitalize="words" autoComplete="name" /></View>
+            <View style={styles.field}><Text style={styles.label}>Cidade</Text><TextInput accessibilityLabel="Cidade" value={city} onChangeText={setCity} style={styles.input} placeholder="Onde você mora?" placeholderTextColor={colors.textSoft} autoCapitalize="words" /></View>
+            <View style={styles.field}><Text style={styles.label}>Sobre você</Text><TextInput accessibilityLabel="Sobre você" value={bio} onChangeText={setBio} style={[styles.input, styles.multiline]} placeholder="O que você gosta de fazer?" placeholderTextColor={colors.textSoft} multiline maxLength={240} /></View>
+            <View style={styles.field}><Text style={styles.label}>Seus interesses</Text><Text style={styles.fieldHint}>Escolha pelo menos um. Você pode alterar depois.</Text><View style={styles.interestsWrap}>{interestsCatalog.map((interest) => { const selected = interests.includes(interest); return <Pressable key={interest} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setInterests((current) => current.includes(interest) ? current.filter((item) => item !== interest) : [...current, interest])} style={[styles.chip, selected && styles.chipActive]}><Text style={[styles.chipText, selected && styles.chipTextActive]}>{interest}</Text></Pressable>; })}</View></View>
+          </View> : null}
+          <View style={styles.fields}>
+            <View style={styles.field}><Text style={styles.label}>E-mail</Text><TextInput accessibilityLabel="E-mail" value={email} onChangeText={setEmail} style={styles.input} placeholder="voce@email.com" placeholderTextColor={colors.textSoft} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" /></View>
+            <View style={styles.field}><Text style={styles.label}>Senha</Text><View style={styles.passwordWrap}><TextInput accessibilityLabel="Senha" value={password} onChangeText={setPassword} style={styles.passwordInput} placeholder={isRegisterMode ? "Crie uma senha segura" : "Sua senha"} placeholderTextColor={colors.textSoft} secureTextEntry={!showPassword} autoCapitalize="none" /><Pressable accessibilityRole="button" accessibilityLabel={showPassword ? "Ocultar senha" : "Mostrar senha"} onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}><Ionicons name={showPassword ? "eye-off-outline" : "eye-outline"} size={21} color={colors.textMuted} /></Pressable></View>{isRegisterMode ? <Text style={styles.fieldHint}>Use de 10 a 128 caracteres.</Text> : null}</View>
+            {isRegisterMode ? <View style={styles.field}><Text style={styles.label}>Código de convite</Text><TextInput accessibilityLabel="Código de convite" value={inviteToken} onChangeText={setInviteToken} style={styles.input} autoCapitalize="none" autoCorrect={false} placeholder="Código recebido por e-mail" placeholderTextColor={colors.textSoft} /><Text style={styles.fieldHint}>Durante os testes, o cadastro é feito por convite.</Text></View> : null}
+          </View>
+          {validationError ? <Text accessibilityRole="alert" style={styles.error}>{validationError}</Text> : null}
+          {session.error ? <Text accessibilityRole="alert" style={styles.error}>{session.error}</Text> : null}
+          <Pressable accessibilityRole="button" disabled={session.isLoading} onPress={() => void handleSubmit()} style={[styles.primaryButton, session.isLoading && styles.disabled]}>{session.isLoading ? <ActivityIndicator color="#FFFFFF" /> : <><Text style={styles.primaryText}>{isRegisterMode ? "Criar minha conta" : "Entrar na minha conta"}</Text><Ionicons name="arrow-forward" size={19} color="#FFFFFF" /></>}</Pressable>
+          {!isRegisterMode ? <Pressable accessibilityRole="button" onPress={() => router.push("./recuperar-senha")} style={styles.forgotButton}><Text style={styles.forgotText}>Esqueci minha senha</Text></Pressable> : null}
+        </View>
+        <Text style={styles.footer}>Mais encontros. Novas histórias. Do seu jeito.</Text>
+      </ScrollView>
     </KeyboardAvoidingView>
-  );
+  </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: friendsZoneTheme.colors.background,
-    justifyContent: "center",
-    padding: 20,
-    gap: 18,
-  },
-  hero: {
-    gap: 8,
-  },
-  kicker: {
-    color: friendsZoneTheme.colors.secondary,
-    fontSize: 13,
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-  },
-  title: {
-    fontSize: 30,
-    lineHeight: 36,
-    fontWeight: "800",
-    color: friendsZoneTheme.colors.text,
-  },
-  subtitle: {
-    color: friendsZoneTheme.colors.textMuted,
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  card: {
-    backgroundColor: friendsZoneTheme.colors.surface,
-    borderRadius: 28,
-    padding: 18,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: friendsZoneTheme.colors.border,
-    ...friendsZoneTheme.shadows.card,
-  },
-  toggleRow: {
-    flexDirection: "row",
-    backgroundColor: friendsZoneTheme.colors.surfaceMuted,
-    borderRadius: 16,
-    padding: 4,
-    marginBottom: 6,
-  },
-  toggleButton: {
-    flex: 1,
-    minHeight: 42,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-  },
-  toggleButtonActive: {
-    backgroundColor: friendsZoneTheme.colors.surface,
-  },
-  toggleText: {
-    color: friendsZoneTheme.colors.textMuted,
-    fontWeight: "700",
-  },
-  toggleTextActive: {
-    color: friendsZoneTheme.colors.text,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: friendsZoneTheme.colors.text,
-  },
-  input: {
-    minHeight: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: friendsZoneTheme.colors.border,
-    backgroundColor: friendsZoneTheme.colors.surfaceAlt,
-    paddingHorizontal: 12,
-    color: friendsZoneTheme.colors.text,
-  },
-  multiline: {
-    minHeight: 88,
-    textAlignVertical: "top",
-    paddingTop: 12,
-  },
-  interestsWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 4,
-  },
-  interestChip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: friendsZoneTheme.colors.border,
-    backgroundColor: friendsZoneTheme.colors.surfaceAlt,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  interestChipActive: {
-    backgroundColor: friendsZoneTheme.colors.secondary,
-    borderColor: friendsZoneTheme.colors.secondary,
-  },
-  interestChipText: {
-    color: friendsZoneTheme.colors.text,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  interestChipTextActive: {
-    color: "#FFFFFF",
-  },
-  errorText: {
-    color: friendsZoneTheme.colors.danger,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  primaryButton: {
-    minHeight: 50,
-    borderRadius: 14,
-    backgroundColor: friendsZoneTheme.colors.secondary,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 4,
-  },
-  primaryButtonDisabled: {
-    opacity: 0.7,
-  },
-  primaryButtonText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  secondaryButton: {
-    minHeight: 44,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: friendsZoneTheme.colors.borderStrong,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: friendsZoneTheme.colors.surfaceAlt,
-  },
-  secondaryButtonText: {
-    color: friendsZoneTheme.colors.text,
-    fontWeight: "700",
-  },
-  helperText: {
-    color: friendsZoneTheme.colors.textSoft,
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: "center",
-  },
-  loadingContainer: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: friendsZoneTheme.colors.background,
-  },
+  safe: { flex: 1, backgroundColor: colors.background },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
+  page: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 36, gap: 24, maxWidth: 520, width: "100%", alignSelf: "center" },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 11 },
+  brandIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  brandName: { color: colors.text, fontSize: 20, fontWeight: "900", letterSpacing: -0.6 },
+  brandDot: { color: colors.secondary },
+  brandCaption: { color: colors.textSoft, fontSize: 9, fontWeight: "700", letterSpacing: 0.8, marginTop: 1 },
+  hero: { gap: 10, paddingTop: 8 },
+  eyebrow: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 7, backgroundColor: colors.secondarySoft, borderRadius: 30, paddingHorizontal: 10, paddingVertical: 7 },
+  eyebrowDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.secondary },
+  eyebrowText: { color: colors.secondary, fontSize: 10, fontWeight: "800", letterSpacing: 0.7 },
+  title: { color: colors.text, fontSize: 29, lineHeight: 35, letterSpacing: -0.8, fontWeight: "800" },
+  titleAccent: { color: colors.secondary },
+  subtitle: { color: colors.textMuted, fontSize: 14, lineHeight: 21 },
+  card: { backgroundColor: colors.surface, borderRadius: 24, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 20, ...friendsZoneTheme.shadows.card },
+  toggleRow: { flexDirection: "row", backgroundColor: colors.surfaceMuted, borderRadius: 14, padding: 4, gap: 4 },
+  toggleButton: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 11 },
+  toggleButtonActive: { backgroundColor: colors.surface, elevation: 2 },
+  toggleText: { color: colors.textMuted, fontWeight: "700", fontSize: 14 },
+  toggleTextActive: { color: colors.text },
+  sectionIntro: { gap: 5 },
+  cardTitle: { color: colors.text, fontWeight: "800", fontSize: 20, letterSpacing: -0.3 },
+  cardSubtitle: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
+  fields: { gap: 16 },
+  field: { gap: 7 },
+  label: { color: colors.text, fontSize: 13, fontWeight: "700" },
+  fieldHint: { color: colors.textMuted, fontSize: 12, lineHeight: 18 },
+  input: { minHeight: 50, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt, paddingHorizontal: 14, color: colors.text, fontSize: 14 },
+  multiline: { minHeight: 80, textAlignVertical: "top", paddingTop: 13 },
+  passwordWrap: { flexDirection: "row", alignItems: "center", borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt },
+  passwordInput: { flex: 1, minHeight: 50, paddingHorizontal: 14, color: colors.text, fontSize: 14 },
+  eyeButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
+  interestsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 3 },
+  chip: { minHeight: 38, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt, paddingHorizontal: 13, justifyContent: "center" },
+  chipActive: { backgroundColor: colors.secondary, borderColor: colors.secondary },
+  chipText: { color: colors.text, fontSize: 12, fontWeight: "600" },
+  chipTextActive: { color: "#FFFFFF" },
+  error: { color: colors.danger, fontSize: 13, lineHeight: 19, fontWeight: "600" },
+  primaryButton: { minHeight: 54, borderRadius: 14, backgroundColor: colors.secondary, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+  primaryText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
+  disabled: { opacity: 0.65 },
+  forgotButton: { alignItems: "center", justifyContent: "center", minHeight: 40, marginTop: -8 },
+  forgotText: { color: colors.secondary, fontSize: 13, fontWeight: "700" },
+  footer: { textAlign: "center", color: colors.textSoft, fontSize: 12, lineHeight: 18 },
 });

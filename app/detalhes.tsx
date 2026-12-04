@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, Animated, Image, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useLocalSearchParams, router } from "expo-router";
+import { useLocalSearchParams, router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthSession } from "./data/authStore";
 import ScalePressable from "./components/ScalePressable";
 import SkeletonBlock from "./components/SkeletonBlock";
-import { joinEncontro, leaveEncontro, loadEncontroById, useEncontros, useEncontrosStatus } from "./data/encontrosStore";
+import EventEditor from "./components/EventEditor";
+import EventReport from "./components/EventReport";
+import { cancelEncontro, joinEncontro, leaveEncontro, loadEncontroById, useEncontros, useEncontrosStatus } from "./data/encontrosStore";
 import { type EncontroTipo } from "./data/mockEncontros";
 import AvaliacaoInfo, { getMedalhaAvaliacao } from "./components/AvaliacaoInfo";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
@@ -37,14 +39,15 @@ export default function Detalhes() {
   const { isLoading, isInitialized } = useEncontrosStatus();
   const params = useLocalSearchParams<{ id?: string; nome?: string; tipo?: string; descricao?: string }>();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const encontro = encontros.find((item) => item.id === params.id);
 
-  useEffect(() => {
-    if (params.id && !encontro) {
+  useFocusEffect(useCallback(() => {
+    if (params.id && session.accessToken) {
       void loadEncontroById(params.id);
     }
-  }, [encontro, params.id]);
+  }, [params.id, session.accessToken]));
 
   if ((!isInitialized || isLoading) && !encontro) {
     return (
@@ -82,11 +85,12 @@ export default function Detalhes() {
   }
 
   const vagasRestantes = encontro.capacidade - encontro.participantes;
+  const unavailable = encontro.state === "cancelled" || encontro.state === "started" || (encontro.startsAtUtc ? Date.parse(encontro.startsAtUtc) <= Date.now() : false);
   const imageSource = encontro.imagemUrl || fallbackImageByTipo[encontro.tipo];
   const medalha = getMedalhaAvaliacao(encontro.nota, encontro.totalAvaliacoes);
 
   async function handleJoinToggle() {
-    if (!params.id) {
+    if (!params.id || !encontro) {
       return;
     }
 
@@ -113,8 +117,23 @@ export default function Detalhes() {
     }
   }
 
+  function confirmCancellation() {
+    if (!encontro?.version) return;
+    const selected = encontro;
+    Alert.alert("Cancelar encontro?", "Os participantes serão avisados do cancelamento.", [
+      { text: "Voltar", style: "cancel" },
+      { text: "Cancelar encontro", style: "destructive", onPress: () => {
+        setIsSubmitting(true);
+        void cancelEncontro(selected.id, selected.version!).catch((error: unknown) => {
+          Alert.alert("Cancelamento", error instanceof Error ? error.message : "Não foi possível cancelar.");
+        }).finally(() => setIsSubmitting(false));
+      } },
+    ]);
+  }
+
   return (
     <View style={styles.container}>
+      {editing && encontro.isOwner ? <EventEditor event={encontro} onClose={() => { setEditing(false); void loadEncontroById(encontro.id); }} onSaved={() => setEditing(false)} /> : null}
       <ScrollView showsVerticalScrollIndicator={false}>
         <Animated.View style={[styles.heroContainer, heroAnimation]}>
           <Image source={{ uri: imageSource }} style={styles.heroImage} />
@@ -157,7 +176,7 @@ export default function Detalhes() {
           <Animated.View style={[styles.infoCard, contentAnimation]}>
             <View style={styles.infoRow}>
               <Ionicons name="calendar-outline" size={16} color="#475569" />
-              <Text style={styles.infoText}>{`${encontro.data} as ${encontro.hora}`}</Text>
+              <Text style={styles.infoText}>{`${encontro.data} às ${encontro.hora} (${encontro.timeZoneId ?? "horário do local"})`}</Text>
             </View>
             <View style={styles.infoRow}>
               <Ionicons name="location-outline" size={16} color="#475569" />
@@ -181,6 +200,7 @@ export default function Detalhes() {
 
           <Animated.View style={contentAnimation}>
             <Text style={styles.sectionTitle}>Sobre o encontro</Text>
+            {session.user ? <EventReport key={`${encontro.id}:${session.user.id}`} eventId={encontro.id} /> : null}
             <Text style={styles.description}>{encontro.descricao}</Text>
             <View style={styles.tagsRow}>
               {encontro.comunidadeTags.map((tag) => (
@@ -193,8 +213,12 @@ export default function Detalhes() {
 
           <Animated.View style={[styles.ctaCard, ctaAnimation]}>
             {encontro.isOwner ? (
-              <View style={[styles.ctaButton, styles.ownerButton]}>
-                <Text style={styles.ownerButtonText}>Voce esta organizando este encontro</Text>
+              <View>
+                <Text style={styles.ownerButtonText}>{unavailable ? "Este encontro não aceita mais alterações" : "Você está organizando este encontro"}</Text>
+                {!unavailable && encontro.version ? <ScalePressable style={[styles.ctaButton, styles.joinButton]} disabled={isSubmitting} onPress={() => setEditing(true)}><Text style={styles.ctaButtonText}>Editar encontro</Text></ScalePressable> : null}
+                {!unavailable && encontro.version ? <ScalePressable style={[styles.ctaButton, styles.leaveButton]} disabled={isSubmitting} onPress={confirmCancellation}>
+                  <Text style={styles.leaveButtonText}>{isSubmitting ? "Atualizando..." : "Cancelar encontro"}</Text>
+                </ScalePressable> : null}
               </View>
             ) : (
               <ScalePressable
@@ -203,12 +227,12 @@ export default function Detalhes() {
                   encontro.isJoined ? styles.leaveButton : styles.joinButton,
                   (vagasRestantes <= 0 || isSubmitting) && !encontro.isJoined && styles.ctaDisabled,
                 ]}
-                disabled={(vagasRestantes <= 0 && !encontro.isJoined) || isSubmitting}
+                disabled={unavailable || (vagasRestantes <= 0 && !encontro.isJoined) || isSubmitting}
                 onPress={() => void handleJoinToggle()}
                 pressedScale={0.975}
               >
                 <Text style={[styles.ctaButtonText, encontro.isJoined && styles.leaveButtonText]}>
-                  {isSubmitting
+                  {unavailable ? (encontro.state === "cancelled" ? "Encontro cancelado" : "Encontro já iniciado") : isSubmitting
                     ? "Atualizando..."
                     : encontro.isJoined
                       ? "Cancelar participacao"
@@ -219,7 +243,7 @@ export default function Detalhes() {
               </ScalePressable>
             )}
             <Text style={styles.ctaHint}>
-              {encontro.isJoined
+              {unavailable ? "Consulte o estado deste encontro em Meus encontros." : encontro.isJoined
                 ? "Sua vaga esta confirmada. Se sair agora, outra pessoa podera ocupar esse lugar."
                 : "Entre para aparecer em Meus encontros e acompanhar a organizacao com o host."}
             </Text>

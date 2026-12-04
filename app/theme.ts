@@ -1,4 +1,4 @@
-import * as SecureStore from "expo-secure-store";
+import * as SecureStore from "../src/platform/storage";
 import { DevSettings } from "react-native";
 import { useSyncExternalStore } from "react";
 
@@ -120,7 +120,7 @@ let themeState: ThemeState = {
   isInitialized: false,
 };
 
-export let friendsZoneTheme = themes.friends;
+export let friendsZoneTheme: (typeof themes)[ThemeName] = themes.friends;
 
 function emitChange() {
   listeners.forEach((listener) => listener());

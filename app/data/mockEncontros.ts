@@ -3,6 +3,11 @@ export type EncontroTipo = "esporte" | "networking" | "games" | "musica" | "cafe
 export type EncontroPreco = "gratis" | "pago";
 
 export type Encontro = {
+  pinEmoji?: string;
+  state?: string;
+  version?: number;
+  startsAtUtc?: string;
+  timeZoneId?: string;
   id: string;
   codigo?: string;
   titulo: string;
@@ -17,6 +22,7 @@ export type Encontro = {
   bairro: string;
   endereco: string;
   imagemUrl?: string;
+  imagensUrls?: string[];
   nota: number;
   totalAvaliacoes: number;
   participantes: number;
@@ -29,6 +35,8 @@ export type Encontro = {
 };
 
 export type NovoEncontroInput = {
+  pinEmoji?: string;
+  timeZoneId?: string;
   titulo: string;
   descricao: string;
   tipo: EncontroTipo;

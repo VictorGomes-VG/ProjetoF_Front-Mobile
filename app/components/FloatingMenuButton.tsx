@@ -8,8 +8,8 @@ const links = [
   { label: "Inicio", icon: "home-outline", route: "/tabs" },
   { label: "Buscar", icon: "search-outline", route: "/tabs/buscar" },
   { label: "Meus encontros", icon: "calendar-outline", route: "/tabs/locais" },
-  { label: "Mensagens", icon: "chatbubble-ellipses-outline", route: "/tabs/mensagens" },
   { label: "Perfil", icon: "person-circle-outline", route: "/tabs/perfil" },
+  { label: "Avisos", icon: "notifications-outline", route: "../avisos" },
   { label: "Criar encontro", icon: "add-circle-outline", route: "/criar-encontro" },
 ] as const;
 

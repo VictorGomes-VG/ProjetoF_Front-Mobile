@@ -1,14 +1,19 @@
-import * as SecureStore from "expo-secure-store";
+import * as SecureStore from "../../src/platform/storage";
 import { useSyncExternalStore } from "react";
 import {
+  ApiError,
   type AuthPayload,
   type UserProfile,
+  type UpdateProfileInput,
   fetchCurrentUser,
   loginWithPassword,
   registerUser,
   setApiAccessToken,
+  updateCurrentUser,
 } from "../services/friendZoneApi";
 import { resetEncontrosState } from "./encontrosStore";
+import { resetDiscovery } from "./discoveryStore";
+import { resetDiscoveryFilters } from "./discoveryFilters";
 
 type Listener = () => void;
 
@@ -21,6 +26,7 @@ type AuthState = {
 };
 
 type RegisterInput = {
+  inviteToken?: string;
   fullName: string;
   email: string;
   password: string;
@@ -41,6 +47,7 @@ let authState: AuthState = {
   error: null,
 };
 let pendingInitialization: Promise<void> | null = null;
+let sessionVersion = 0;
 
 function emitChange() {
   listeners.forEach((listener) => listener());
@@ -88,11 +95,12 @@ async function persistAccessToken(nextAccessToken: string | null) {
 }
 
 async function applySession(payload: AuthPayload | null) {
+  sessionVersion++;
+  pendingInitialization = null;
+  resetEncontrosState();
+  resetDiscovery();
+  resetDiscoveryFilters();
   setApiAccessToken(payload?.accessToken ?? null);
-  await persistAccessToken(payload?.accessToken ?? null);
-  if (!payload) {
-    resetEncontrosState();
-  }
   setState({
     user: payload?.user ?? null,
     accessToken: payload?.accessToken ?? null,
@@ -100,6 +108,7 @@ async function applySession(payload: AuthPayload | null) {
     isInitialized: true,
     error: null,
   });
+  await persistAccessToken(payload?.accessToken ?? null);
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
@@ -115,13 +124,16 @@ export async function initializeAuthSession() {
     return pendingInitialization;
   }
 
+  const version = sessionVersion;
+  let storedToken: string | null = null;
   pendingInitialization = (async () => {
     try {
-      const storedToken = await withTimeout(
+      storedToken = await withTimeout(
         SecureStore.getItemAsync(ACCESS_TOKEN_KEY),
         SESSION_TIMEOUT_MS,
         "A leitura da sessao demorou demais."
       );
+      if (version !== sessionVersion) return;
 
       if (!storedToken) {
         setApiAccessToken(null);
@@ -141,6 +153,7 @@ export async function initializeAuthSession() {
         SESSION_TIMEOUT_MS,
         "A restauracao da sessao demorou demais."
       );
+      if (version !== sessionVersion) return;
       setState({
         user,
         accessToken: storedToken,
@@ -148,18 +161,22 @@ export async function initializeAuthSession() {
         isInitialized: true,
         error: null,
       });
-    } catch {
-      setApiAccessToken(null);
-      await persistAccessToken(null);
+    } catch (error) {
+      if (version !== sessionVersion) return;
+      const invalidToken = error instanceof ApiError && error.status === 401;
+      const retainedToken = invalidToken ? null : storedToken;
+      setApiAccessToken(retainedToken);
+      if (invalidToken) await persistAccessToken(null);
+      if (version !== sessionVersion) return;
       setState({
         user: null,
-        accessToken: null,
+        accessToken: retainedToken,
         isLoading: false,
         isInitialized: true,
-        error: null,
+        error: getErrorMessage(error, "Não foi possível restaurar a sessão. Tente novamente."),
       });
     } finally {
-      pendingInitialization = null;
+      if (version === sessionVersion) pendingInitialization = null;
     }
   })();
 
@@ -213,12 +230,14 @@ export async function register(input: RegisterInput) {
 }
 
 export async function refreshCurrentUser() {
+  const version = sessionVersion;
   if (!authState.accessToken) {
     return null;
   }
 
   try {
     const user = await fetchCurrentUser();
+    if (version !== sessionVersion) return null;
     setState({
       ...authState,
       user,
@@ -226,11 +245,29 @@ export async function refreshCurrentUser() {
     });
     return user;
   } catch (error) {
-    await applySession(null);
+    if (version !== sessionVersion) return null;
+    if (error instanceof ApiError && error.status === 401) await applySession(null);
+    else setState({ ...authState, error: getErrorMessage(error, "Não foi possível atualizar o perfil.") });
     throw error;
   }
 }
 
 export function logout() {
   void applySession(null);
+}
+
+export async function saveProfile(input: UpdateProfileInput) {
+  const sessionToken = authState.accessToken;
+  const userId = authState.user?.id;
+  if (!sessionToken || !userId) {
+    throw new Error("Entre na sua conta para editar o perfil.");
+  }
+
+  const user = await updateCurrentUser(input);
+  // A request started in a previous session must never replace the current user.
+  if (authState.accessToken !== sessionToken || authState.user?.id !== userId) {
+    throw new Error("Sua sessão mudou. Entre novamente para continuar.");
+  }
+  setState({ ...authState, user, error: null });
+  return user;
 }

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View, Text, Button } from "react-native";
 import { Stack } from "expo-router";
-import { initializeAuthSession, useAuthSession } from "./data/authStore";
+import { initializeAuthSession, logout, useAuthSession } from "./data/authStore";
 import { friendsZoneTheme, initializeTheme, useThemeSettings } from "./theme";
 
 export default function RootLayout() {
@@ -19,6 +19,14 @@ export default function RootLayout() {
         <ActivityIndicator size="large" color="#0B5ED7" />
       </View>
     );
+  }
+
+  if (session.accessToken && !session.user && session.error) {
+    return <View style={styles.loadingContainer}>
+      <Text>{session.error}</Text>
+      <Button title="Tentar novamente" onPress={() => void initializeAuthSession()} />
+      <Button title="Entrar com outra conta" onPress={logout} />
+    </View>;
   }
 
   return <Stack screenOptions={{ headerShown: false }} />;

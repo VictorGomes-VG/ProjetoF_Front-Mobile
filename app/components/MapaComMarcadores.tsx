@@ -1,5 +1,5 @@
 import { View, Text } from "react-native";
-import MapView, { Callout, Marker } from "react-native-maps";
+import MapView, { Callout, Marker } from "../../src/components/AppMap";
 import { useEncontros } from "../data/encontrosStore";
 
 const corPorTipo = {
@@ -29,6 +29,7 @@ export default function MapaComMarcadores() {
           coordinate={{ latitude: encontro.latitude, longitude: encontro.longitude }}
           pinColor={corPorTipo[encontro.tipo]}
         >
+          <View style={{ backgroundColor: "white", borderRadius: 20, padding: 5, borderWidth: 2, borderColor: corPorTipo[encontro.tipo] }}><Text style={{ fontSize: 26 }}>{encontro.pinEmoji || "📍"}</Text></View>
           <Callout>
             <View>
               <Text style={{ fontWeight: "700" }}>{encontro.titulo}</Text>

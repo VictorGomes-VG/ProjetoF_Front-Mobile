@@ -1,0 +1,125 @@
+import { useRef, useState } from "react";
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import { saveProfile } from "../data/authStore";
+import { interestsCatalog } from "../data/interestsCatalog";
+import { type UserProfile } from "../services/friendZoneApi";
+import { friendsZoneTheme } from "../theme";
+
+type Props = { user: UserProfile; onClose: () => void; onSaved: () => void };
+
+export default function ProfileEditor({ user, onClose, onSaved }: Props) {
+  const [fullName, setFullName] = useState(user.fullName);
+  const [city, setCity] = useState(user.city);
+  const [bio, setBio] = useState(user.bio);
+  const [interests, setInterests] = useState([...user.interests]);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const saving = useRef(false);
+  const options = Array.from(new Set([...interestsCatalog, ...user.interests]));
+  const hasChanges = fullName.trim() !== user.fullName || city.trim() !== user.city || bio.trim() !== user.bio ||
+    interests.length !== user.interests.length || interests.some((interest) => !user.interests.includes(interest));
+
+  async function handleSave() {
+    if (saving.current || !hasChanges) return;
+    if (!fullName.trim()) {
+      setError("Informe seu nome para salvar o perfil.");
+      return;
+    }
+    saving.current = true;
+    setIsSaving(true);
+    setError(null);
+    try {
+      await saveProfile({ fullName: fullName.trim(), city: city.trim(), bio: bio.trim(), interests });
+      onSaved();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível salvar. Tente novamente.");
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
+    }
+  }
+
+  function close() {
+    if (!saving.current) onClose();
+  }
+
+  return (
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
+      <SafeAreaView style={styles.screen}>
+        <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+          <View style={styles.header}>
+            <Pressable accessibilityRole="button" onPress={close} disabled={isSaving} style={styles.cancel}>
+              <Text style={[styles.cancelText, isSaving && styles.disabled]}>Cancelar</Text>
+            </Pressable>
+            <Text style={styles.title}>Editar perfil</Text>
+          </View>
+          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+            <Text style={styles.intro}>Conte um pouco sobre você e o que gosta de fazer.</Text>
+            <View style={styles.field}>
+              <Text style={styles.label}>Nome *</Text>
+              <TextInput accessibilityLabel="Nome" style={styles.input} value={fullName} onChangeText={setFullName} maxLength={120} editable={!isSaving} autoCapitalize="words" autoComplete="name" placeholder="Como você quer ser chamado?" placeholderTextColor={friendsZoneTheme.colors.textSoft} />
+            </View>
+            <View style={styles.field}>
+              <Text style={styles.label}>Cidade</Text>
+              <TextInput accessibilityLabel="Cidade" style={styles.input} value={city} onChangeText={setCity} maxLength={80} editable={!isSaving} autoCapitalize="words" placeholder="Sua cidade" placeholderTextColor={friendsZoneTheme.colors.textSoft} />
+            </View>
+            <View style={styles.field}>
+              <View style={styles.labelRow}>
+                <Text style={styles.label}>Sobre você</Text>
+                <Text style={styles.hint}>{bio.length}/400</Text>
+              </View>
+              <TextInput accessibilityLabel="Sobre você" style={[styles.input, styles.bio]} value={bio} onChangeText={setBio} maxLength={400} editable={!isSaving} multiline textAlignVertical="top" placeholder="O que você curte? Que encontros gostaria de encontrar?" placeholderTextColor={friendsZoneTheme.colors.textSoft} />
+            </View>
+            <View style={styles.field}>
+              <Text style={styles.label}>Seus interesses</Text>
+              <Text style={styles.hint}>Toque para selecionar ou remover.</Text>
+              <View style={styles.chips}>
+                {options.map((interest) => {
+                  const selected = interests.includes(interest);
+                  return (
+                    <Pressable key={interest} accessibilityRole="checkbox" accessibilityState={{ checked: selected, disabled: isSaving }} disabled={isSaving} onPress={() => setInterests((current) => selected ? current.filter((item) => item !== interest) : [...current, interest])} style={[styles.chip, selected && styles.selectedChip]}>
+                      {selected && <Ionicons name="checkmark" size={16} color={friendsZoneTheme.colors.secondary} />}
+                      <Text style={[styles.chipText, selected && styles.selectedText]}>{interest}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+            {error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+            <Pressable accessibilityRole="button" accessibilityLabel="Salvar alterações" accessibilityState={{ disabled: isSaving || !hasChanges, busy: isSaving }} disabled={isSaving || !hasChanges} onPress={() => void handleSave()} style={[styles.save, (isSaving || !hasChanges) && styles.disabled]}>
+              {isSaving && <ActivityIndicator color={friendsZoneTheme.colors.white} />}
+              <Text style={styles.saveText}>{isSaving ? "Salvando…" : "Salvar alterações"}</Text>
+            </Pressable>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: friendsZoneTheme.colors.background },
+  header: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 20, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: friendsZoneTheme.colors.border },
+  cancel: { minHeight: 48, justifyContent: "center" },
+  cancelText: { color: friendsZoneTheme.colors.secondary, fontSize: 15, fontWeight: "600" },
+  title: { color: friendsZoneTheme.colors.text, fontSize: 20, fontWeight: "700", flex: 1 },
+  content: { padding: 20, paddingBottom: 32, gap: 22 },
+  intro: { color: friendsZoneTheme.colors.textMuted, lineHeight: 22 },
+  field: { gap: 8 },
+  label: { color: friendsZoneTheme.colors.text, fontWeight: "700", fontSize: 15 },
+  labelRow: { flexDirection: "row", justifyContent: "space-between" },
+  hint: { color: friendsZoneTheme.colors.textMuted, fontSize: 13 },
+  input: { minHeight: 52, backgroundColor: friendsZoneTheme.colors.surface, borderWidth: 1, borderColor: friendsZoneTheme.colors.borderStrong, borderRadius: 14, padding: 14, color: friendsZoneTheme.colors.text, fontSize: 16 },
+  bio: { minHeight: 130, lineHeight: 23 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 24, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, backgroundColor: friendsZoneTheme.colors.surface },
+  selectedChip: { backgroundColor: friendsZoneTheme.colors.secondarySoft, borderColor: friendsZoneTheme.colors.secondary },
+  chipText: { color: friendsZoneTheme.colors.text, fontSize: 14 },
+  selectedText: { color: friendsZoneTheme.colors.secondary, fontWeight: "700" },
+  error: { color: friendsZoneTheme.colors.danger, lineHeight: 22 },
+  save: { minHeight: 52, borderRadius: 14, backgroundColor: friendsZoneTheme.colors.secondary, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, padding: 14 },
+  saveText: { color: friendsZoneTheme.colors.white, fontSize: 16, fontWeight: "700" },
+  disabled: { opacity: 0.5 },
+});

@@ -19,14 +19,17 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
-import MapView from "react-native-maps";
+import MapView from "../src/components/AppMap";
 import { useAuthSession } from "./data/authStore";
 import ScalePressable from "./components/ScalePressable";
+import EventEmojiPicker from "./components/EventEmojiPicker";
+import { isSingleEventEmoji } from "./utils/eventEmoji";
 import { addEncontro } from "./data/encontrosStore";
 import { useUserLocation } from "./hooks/useUserLocation";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
 import { type EncontroPreco, type EncontroTipo } from "./data/mockEncontros";
 import { friendsZoneTheme } from "./theme";
+import { eventTimeZones, eventWallTimeToDate } from "./utils/eventTimeZones";
 
 const tipos: EncontroTipo[] = ["esporte", "networking", "games", "musica", "cafe"];
 const precos: EncontroPreco[] = ["gratis", "pago"];
@@ -55,27 +58,6 @@ const labelsPreco: Record<EncontroPreco, string> = {
   gratis: "Gratis",
   pago: "Pago",
 };
-
-const PLAN_OPTIONS = [
-  {
-    id: "starter",
-    name: "Starter",
-    capacity: 4,
-    description: "Ate 4 pessoas, incluindo voce.",
-  },
-  {
-    id: "plus",
-    name: "Plus",
-    capacity: 8,
-    description: "Mais vagas para encontros maiores.",
-  },
-  {
-    id: "friend",
-    name: "Friend",
-    capacity: 12,
-    description: "Ideal para comunidades e roles recorrentes.",
-  },
-] as const;
 
 const DEFAULT_COORDINATE = {
   latitude: -23.5606,
@@ -300,7 +282,9 @@ export default function CriarEncontro() {
   const [bairro, setBairro] = useState("");
   const [endereco, setEndereco] = useState("");
   const [imagemUrl, setImagemUrl] = useState<string | undefined>();
+  const [pinEmoji, setPinEmoji] = useState("📍");
   const [dataHora, setDataHora] = useState(buildInitialDate);
+  const [timeZoneId, setTimeZoneId] = useState("America/Sao_Paulo");
   const [pickerMode, setPickerMode] = useState<"date" | "time" | null>(null);
   const [tipo, setTipo] = useState<EncontroTipo>("networking");
   const [comunidadeTags, setComunidadeTags] = useState<string[]>(["Tech"]);
@@ -311,8 +295,10 @@ export default function CriarEncontro() {
   const [draftSearchQuery, setDraftSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchPlaceResult[]>([]);
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const maxEventCapacity = session.user?.maxEventCapacity ?? 4;
-  const currentPlan = session.user?.plan ?? "starter";
+  const maxEventCapacity = session.user?.maxEventCapacity ?? 100;
+  const [capacityText, setCapacityText] = useState("4");
+  const capacity = Number(capacityText);
+  const capacityValid = Number.isInteger(capacity) && capacity >= 2 && capacity <= maxEventCapacity;
 
   const fieldErrors = buildValidationErrors({
     titulo,
@@ -320,12 +306,12 @@ export default function CriarEncontro() {
     cidade,
     bairro,
     endereco,
-    dataHora,
+    dataHora: eventWallTimeToDate(dataHora, timeZoneId),
     comunidadeTags,
     selectedCoordinate,
   });
 
-  const isFormValid = Object.keys(fieldErrors).length === 0;
+  const isFormValid = Object.keys(fieldErrors).length === 0 && capacityValid && isSingleEventEmoji(pinEmoji);
   const coverPreview = imagemUrl || coverByType[tipo];
   const data = formatDateValue(dataHora);
   const hora = formatTimeValue(dataHora);
@@ -566,16 +552,18 @@ export default function CriarEncontro() {
         descricao: descricao.trim(),
         tipo,
         comunidadeTags,
+        pinEmoji,
         preco,
         data: data.trim(),
         hora: hora.trim(),
+        timeZoneId,
         anfitriao: session.user?.fullName ?? "Voce",
         cidade: cidade.trim(),
         bairro: bairro.trim(),
         endereco: endereco.trim(),
         imagemUrl,
         participantes: 1,
-        capacidade: maxEventCapacity,
+        capacidade: capacity,
         latitude: coord.latitude,
         longitude: coord.longitude,
       });
@@ -633,7 +621,7 @@ export default function CriarEncontro() {
               <View style={styles.coverStatsRow}>
                 <View style={styles.coverStatChip}>
                   <Ionicons name="people-outline" size={13} color={colors.white} />
-                  <Text style={styles.coverStatText}>{`${maxEventCapacity} vagas`}</Text>
+                  <Text style={styles.coverStatText}>{`${capacityValid ? capacity : "—"} pessoas`}</Text>
                 </View>
                 <View style={styles.coverStatChip}>
                   <Ionicons name="location-outline" size={13} color={colors.white} />
@@ -804,43 +792,26 @@ export default function CriarEncontro() {
               </View>
             </View>
             {dataHoraState.invalid ? <Text style={styles.errorText}>{dataHoraState.message}</Text> : null}
+            <Text style={styles.label}>Fuso horário do local do encontro</Text>
+            <View style={styles.chipsRow}>{eventTimeZones.map((zone) => <ScalePressable key={zone.id} onPress={() => setTimeZoneId(zone.id)} style={[styles.chip, timeZoneId === zone.id && styles.chipActive]}><Text style={[styles.chipText, timeZoneId === zone.id && styles.chipTextActive]}>{zone.label}</Text></ScalePressable>)}</View>
           </Animated.View>
 
           <Animated.View style={[styles.sectionCard, sectionThreeAnimation]}>
             <Text style={styles.sectionTitle}>Formato e comunidades</Text>
             <Text style={styles.sectionDescription}>Defina o tipo do encontro e marque as comunidades que combinam com ele.</Text>
 
-            <Text style={styles.label}>Plano atual e proximos niveis</Text>
-            <View style={styles.planList}>
-              {PLAN_OPTIONS.map((plan) => (
-                <View key={plan.id} style={[styles.planCard, currentPlan === plan.id && styles.planCardActive]}>
-                  <View style={styles.planHeader}>
-                    <Text style={[styles.planName, currentPlan === plan.id && styles.planNameActive]}>{plan.name}</Text>
-                    <View style={[styles.planBadge, currentPlan === plan.id ? styles.planBadgeActive : styles.planBadgeLocked]}>
-                      <Text
-                        style={[
-                          styles.planBadgeText,
-                          currentPlan === plan.id ? styles.planBadgeTextActive : styles.planBadgeTextLocked,
-                        ]}
-                      >
-                        {currentPlan === plan.id ? "Seu plano" : "Em breve"}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.planCapacity, currentPlan === plan.id && styles.planCapacityActive]}>
-                    {`${plan.capacity} pessoas`}
-                  </Text>
-                  <Text style={styles.planDescription}>{plan.description}</Text>
-                </View>
-              ))}
-            </View>
+            <Text style={styles.label}>Quantidade de pessoas</Text>
+            <TextInput accessibilityLabel="Quantidade de pessoas incluindo o organizador" keyboardType="number-pad" value={capacityText} onChangeText={setCapacityText} style={styles.input} />
+            {!capacityValid ? <Text style={styles.errorText}>{`Escolha de 2 a ${maxEventCapacity} pessoas.`}</Text> : null}
             <View style={styles.capacityInfoCard}>
               <Ionicons name="people-outline" size={16} color={colors.secondary} />
               <Text style={styles.capacityInfoText}>
-                Seu plano atual permite ate {maxEventCapacity} pessoas no total, contando com o anfitriao.
+                Inclua você na quantidade total. O encontro permite de 2 a {maxEventCapacity} pessoas.
               </Text>
             </View>
 
+            <Text style={styles.label}>Emoji do encontro no mapa</Text>
+            <EventEmojiPicker value={pinEmoji} onChange={setPinEmoji} />
             <Text style={styles.label}>Tipo</Text>
             <View style={styles.chipsRow}>
               {tipos.map((item) => (

@@ -3,6 +3,11 @@ import { Platform } from "react-native";
 import { type Encontro, type NovoEncontroInput } from "../data/mockEncontros";
 
 type EventApiResponse = {
+  pinEmoji?: string;
+  state: string;
+  version: number;
+  startsAtUtc: string;
+  timeZoneId: string;
   id: string;
   eventCode: string;
   hostUserId: string;
@@ -18,6 +23,7 @@ type EventApiResponse = {
   district: string;
   address: string;
   imageUrl?: string;
+  imageUrls?: string[];
   rating: number;
   totalRatings: number;
   participants: number;
@@ -30,6 +36,9 @@ type EventApiResponse = {
 
 type EventListResponse = {
   items: EventApiResponse[];
+  page: number;
+  totalPages: number;
+  totalItems: number;
 };
 
 type UserProfileApiResponse = {
@@ -75,9 +84,37 @@ export type AuthPayload = {
   user: UserProfile;
 };
 
+export type UpdateProfileInput = Pick<UserProfile, "fullName" | "city" | "bio" | "interests">;
+
+export type UserNotice = { id: string; eventId: string; message: string; createdAtUtc: string; readAtUtc: string | null };
+export async function fetchNotices() {
+  return requestJson<UserNotice[]>("/api/notices", { auth: true });
+}
+export async function markNoticeRead(id: string) {
+  await requestJson<void>(`/api/notices/${id}/read`, { auth: true, method: "PUT" });
+}
+
+export async function reportEvent(id: string, reason: string) {
+  await requestJson<void>(`/api/events/${id}/reports`, { auth: true, method: "POST", body: JSON.stringify({ reason }) });
+}
+
+export type EditEventInput = { version: number; title: string; description: string; date: string; time: string; capacity: number; address: string; latitude: number; longitude: number };
+
+export async function editEvent(id: string, input: EditEventInput) {
+  const response = await requestJson<EventApiResponse>(`/api/events/${id}`, { auth: true, method: "PUT", body: JSON.stringify(input) });
+  return normalizeEncontro(response);
+}
+
 const API_PORT = 5085;
 const REQUEST_TIMEOUT_MS = 10000;
 let accessToken: string | null = null;
+
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
 
 function resolveBaseUrl() {
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
@@ -100,6 +137,11 @@ function resolveBaseUrl() {
 
 function normalizeEncontro(item: EventApiResponse): Encontro {
   return {
+    pinEmoji: item.pinEmoji || "📍",
+    state: item.state,
+    version: item.version,
+    startsAtUtc: item.startsAtUtc,
+    timeZoneId: item.timeZoneId,
     id: item.id,
     codigo: item.eventCode,
     hostUserId: item.hostUserId,
@@ -115,6 +157,7 @@ function normalizeEncontro(item: EventApiResponse): Encontro {
     bairro: item.district,
     endereco: item.address,
     imagemUrl: item.imageUrl,
+    imagensUrls: item.imageUrls,
     nota: item.rating,
     totalAvaliacoes: item.totalRatings,
     participantes: item.participants,
@@ -128,6 +171,9 @@ function normalizeEncontro(item: EventApiResponse): Encontro {
 
 function toEventPayload(input: NovoEncontroInput) {
   return {
+    pinEmoji: input.pinEmoji ?? "📍",
+    timeZoneId: input.timeZoneId ?? "America/Sao_Paulo",
+    capacity: input.capacidade,
     title: input.titulo,
     description: input.descricao,
     category: input.tipo,
@@ -174,11 +220,6 @@ function getErrorMessage(payload: unknown, fallback: string) {
       return directMessage;
     }
 
-    const title = "title" in payload ? payload.title : undefined;
-    if (typeof title === "string" && title.trim()) {
-      return title;
-    }
-
     const errors = "errors" in payload ? payload.errors : undefined;
     if (errors && typeof errors === "object") {
       const firstErrorGroup = Object.values(errors as Record<string, unknown>).find(Array.isArray);
@@ -186,6 +227,8 @@ function getErrorMessage(payload: unknown, fallback: string) {
         return firstErrorGroup[0];
       }
     }
+    const title = "title" in payload ? payload.title : undefined;
+    if (typeof title === "string" && title.trim()) return title;
   }
 
   return fallback;
@@ -229,10 +272,10 @@ async function requestJson<T>(path: string, init?: ApiRequestInit) {
       payload = null;
     }
 
-    throw new Error(getErrorMessage(payload, `API retornou ${response.status} em ${path}.`));
+    throw new ApiError(getErrorMessage(payload, `API retornou ${response.status} em ${path}.`), response.status);
   }
 
-  if (response.status === 204) {
+  if (response.status === 204 || response.headers?.get("content-length") === "0") {
     return undefined as T;
   }
 
@@ -246,6 +289,13 @@ export function setApiAccessToken(nextAccessToken: string | null) {
 export async function fetchEncontros() {
   const response = await requestJson<EventListResponse>("/api/events?page=1&pageSize=100", { auth: true });
   return response.items.map(normalizeEncontro);
+}
+
+export async function fetchDiscoveryPage(page = 1, city = "") {
+  const query = new URLSearchParams({ page: String(page), pageSize: "50", upcomingOnly: "true" });
+  if (city.trim()) query.set("city", city.trim());
+  const response = await requestJson<EventListResponse>(`/api/events?${query}`, { auth: true });
+  return { items: response.items.map(normalizeEncontro), page: response.page, totalPages: response.totalPages, totalItems: response.totalItems };
 }
 
 export async function fetchEncontroById(id: string) {
@@ -267,6 +317,14 @@ export async function joinEvent(id: string) {
   await requestJson<void>(`/api/events/${id}/join`, {
     auth: true,
     method: "POST",
+  });
+}
+
+export async function cancelEvent(id: string, version: number) {
+  await requestJson<void>(`/api/events/${id}/cancel`, {
+    auth: true,
+    method: "POST",
+    body: JSON.stringify({ version }),
   });
 }
 
@@ -295,6 +353,7 @@ export async function loginWithPassword(email: string, password: string) {
 }
 
 export async function registerUser(input: {
+  inviteToken?: string;
   fullName: string;
   email: string;
   password: string;
@@ -310,7 +369,24 @@ export async function registerUser(input: {
   return normalizeAuthPayload(response);
 }
 
+export async function requestPasswordReset(email: string) {
+  await requestJson("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) });
+}
+
+export async function resetPassword(token: string, password: string) {
+  await requestJson<void>("/api/auth/reset-password", { method: "POST", body: JSON.stringify({ token, password }) });
+}
+
 export async function fetchCurrentUser() {
   const response = await requestJson<UserProfileApiResponse>("/api/auth/me", { auth: true });
+  return normalizeUser(response);
+}
+
+export async function updateCurrentUser(input: UpdateProfileInput) {
+  const response = await requestJson<UserProfileApiResponse>("/api/auth/me", {
+    auth: true,
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
   return normalizeUser(response);
 }

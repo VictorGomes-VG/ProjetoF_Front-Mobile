@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { fetchEncontroById, fetchEncontros, joinEvent, leaveEvent, postEncontro } from "../services/friendZoneApi";
-import { encontrosMock, type Encontro, type NovoEncontroInput } from "./mockEncontros";
+import { cancelEvent, editEvent, type EditEventInput, fetchEncontroById, fetchEncontros, joinEvent, leaveEvent, postEncontro } from "../services/friendZoneApi";
+import { type Encontro, type NovoEncontroInput } from "./mockEncontros";
+import { loadDiscovery, updateDiscoveryEvent } from "./discoveryStore";
 
 type Listener = () => void;
 
@@ -15,14 +16,16 @@ type EncontrosState = {
 const listeners = new Set<Listener>();
 
 let encontrosState: EncontrosState = {
-  items: [...encontrosMock],
+  items: [],
   isLoading: false,
   isInitialized: false,
   error: null,
-  source: "mock",
+  source: "api",
 };
 
 let pendingHydration: Promise<void> | null = null;
+let sessionVersion = 0;
+let requestVersion = 0;
 
 function emitChange() {
   listeners.forEach((listener) => listener());
@@ -57,6 +60,7 @@ function normalizeHora(hora: string) {
 }
 
 function upsertEncontro(item: Encontro) {
+  updateDiscoveryEvent(item);
   const items = sortEncontros([item, ...encontrosState.items.filter((current) => current.id !== item.id)]);
   setState({
     ...encontrosState,
@@ -70,6 +74,8 @@ export async function hydrateEncontros(force = false) {
     return pendingHydration;
   }
 
+  const session = sessionVersion;
+  const request = ++requestVersion;
   setState({
     ...encontrosState,
     isLoading: true,
@@ -79,6 +85,7 @@ export async function hydrateEncontros(force = false) {
   pendingHydration = (async () => {
     try {
       const items = await fetchEncontros();
+      if (session !== sessionVersion || request !== requestVersion) return;
       setState({
         items: sortEncontros(items),
         isLoading: false,
@@ -87,17 +94,17 @@ export async function hydrateEncontros(force = false) {
         source: "api",
       });
     } catch (error) {
+      if (session !== sessionVersion || request !== requestVersion) return;
       const message = error instanceof Error ? error.message : "Nao foi possivel carregar os encontros.";
       setState({
         ...encontrosState,
-        items: encontrosState.items.length > 0 ? encontrosState.items : [...encontrosMock],
         isLoading: false,
         isInitialized: true,
         error: message,
-        source: "mock",
+        source: "api",
       });
     } finally {
-      pendingHydration = null;
+      if (session === sessionVersion && request === requestVersion) pendingHydration = null;
     }
   })();
 
@@ -105,18 +112,7 @@ export async function hydrateEncontros(force = false) {
 }
 
 export async function loadEncontroById(id: string) {
-  const existing = encontrosState.items.find((item) => item.id === id);
-  if (existing) {
-    return existing;
-  }
-
-  try {
-    const encontro = await fetchEncontroById(id);
-    upsertEncontro(encontro);
-    return encontro;
-  } catch {
-    return null;
-  }
+  return refreshEncontro(id);
 }
 
 export function useEncontros() {
@@ -149,8 +145,9 @@ export function useEncontrosStatus() {
 }
 
 export async function addEncontro(input: NovoEncontroInput) {
-  try {
+    const session = sessionVersion;
     const novoEncontro = await postEncontro(input);
+    if (session !== sessionVersion) throw new Error("Sua sessão mudou. Atualize os encontros.");
     setState({
       ...encontrosState,
       items: sortEncontros([novoEncontro, ...encontrosState.items.filter((item) => item.id !== novoEncontro.id)]),
@@ -159,54 +156,65 @@ export async function addEncontro(input: NovoEncontroInput) {
       isInitialized: true,
     });
 
+    void loadDiscovery();
     return novoEncontro;
-  } catch {
-    const novoEncontro: Encontro = {
-      id: `local-${Date.now()}`,
-      ...input,
-      hora: normalizeHora(input.hora),
-      nota: input.nota ?? 5,
-      totalAvaliacoes: input.totalAvaliacoes ?? 1,
-    };
-
-    setState({
-      ...encontrosState,
-      items: sortEncontros([novoEncontro, ...encontrosState.items]),
-      error: "API indisponivel no momento. O encontro foi salvo apenas localmente.",
-      isInitialized: true,
-      source: "mock",
-    });
-
-    return novoEncontro;
-  }
 }
 
 export async function refreshEncontro(id: string) {
+  const session = sessionVersion;
   try {
     const encontro = await fetchEncontroById(id);
+    if (session !== sessionVersion) return null;
     upsertEncontro(encontro);
     return encontro;
-  } catch {
+  } catch (error) {
+    if (session === sessionVersion) setState({ ...encontrosState, error: error instanceof Error ? error.message : "Não foi possível atualizar o encontro." });
     return null;
   }
 }
 
 export async function joinEncontro(id: string) {
+  const session = sessionVersion;
   await joinEvent(id);
-  return refreshEncontro(id);
+  return refreshParticipation(id, session);
 }
 
 export async function leaveEncontro(id: string) {
+  const session = sessionVersion;
   await leaveEvent(id);
-  return refreshEncontro(id);
+  return refreshParticipation(id, session);
+}
+
+export async function cancelEncontro(id: string, version: number) {
+  const session = sessionVersion;
+  await cancelEvent(id, version);
+  return refreshParticipation(id, session);
+}
+
+export async function editEncontro(id: string, input: EditEventInput) {
+  const session = sessionVersion;
+  const encontro = await editEvent(id, input);
+  if (session !== sessionVersion) throw new Error("Sua sessão mudou. Reabra o encontro.");
+  upsertEncontro(encontro);
+  return encontro;
+}
+
+async function refreshParticipation(id: string, session: number) {
+  if (session !== sessionVersion) throw new Error("Sua sessão mudou. Atualize os encontros.");
+  const encontro = await refreshEncontro(id);
+  if (!encontro) throw new Error("A ação foi confirmada, mas não foi possível atualizar os dados. Reabra o encontro antes de tentar novamente.");
+  return encontro;
 }
 
 export function resetEncontrosState() {
+  sessionVersion++;
+  requestVersion++;
+  pendingHydration = null;
   setState({
-    items: [...encontrosMock],
+    items: [],
     isLoading: false,
     isInitialized: false,
     error: null,
-    source: "mock",
+    source: "api",
   });
 }

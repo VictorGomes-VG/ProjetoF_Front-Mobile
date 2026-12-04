@@ -53,24 +53,14 @@ export default function Menu() {
       onPress: () => router.push("/tabs/buscar"),
     },
     {
-      label: "Favoritos",
-      icon: "heart-outline",
-      onPress: () => Alert.alert("Em breve", "Favoritos entra no proximo incremento."),
-    },
-    {
       label: "Meus encontros",
       icon: "calendar-clear-outline",
       onPress: () => router.push("/tabs/locais"),
     },
     {
-      label: "Propostas",
-      icon: "receipt-outline",
-      onPress: () => Alert.alert("Em breve", "Propostas ainda nao foram implementadas."),
-    },
-    {
-      label: "Alertas",
+      label: "Avisos dos encontros",
       icon: "notifications-outline",
-      onPress: () => Alert.alert("Em breve", "Alertas entram junto com notificacoes reais."),
+      onPress: () => router.push("../avisos"),
     },
     {
       label: "Historico de encontros",
@@ -84,11 +74,6 @@ export default function Menu() {
       label: "Informacoes pessoais",
       icon: "person-outline",
       onPress: () => router.push("/tabs/perfil"),
-    },
-    {
-      label: "Gerenciar notificacoes",
-      icon: "notifications-outline",
-      onPress: () => Alert.alert("Em breve", "A central de notificacoes entra depois do MVP."),
     },
     {
       label: "Escolher estilo do app",

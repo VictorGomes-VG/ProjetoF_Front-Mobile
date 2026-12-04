@@ -10,6 +10,7 @@ import FloatingCreateButton from "../components/FloatingCreateButton";
 import ScalePressable from "../components/ScalePressable";
 import { friendsZoneTheme } from "../theme";
 import { getEventDateTime, getEventTimelineBucket } from "../utils/eventTimeline";
+import { useAuthSession } from "../data/authStore";
 
 const imageByTipo: Record<EncontroTipo, string> = {
   esporte: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=900&q=80",
@@ -57,7 +58,7 @@ function CardMeuEncontro({ item }: { item: MeuEncontro }) {
                 item.status === "Criado por voce" && styles.statusCreatedText,
               ]}
             >
-              {item.status}
+              {item.state === "cancelled" ? "Cancelado" : item.state === "started" ? "Iniciado" : item.status}
             </Text>
           </View>
         </View>
@@ -80,6 +81,7 @@ function CardMeuEncontro({ item }: { item: MeuEncontro }) {
 }
 
 export default function MeusEncontros() {
+  const session = useAuthSession();
   const [meusEncontros, setMeusEncontros] = useState<MeuEncontro[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,6 +89,8 @@ export default function MeusEncontros() {
   useFocusEffect(
     useCallback(() => {
       let isActive = true;
+      setMeusEncontros([]);
+      if (!session.accessToken) { setIsLoading(false); return; }
 
       async function loadMyEvents() {
         try {
@@ -119,7 +123,7 @@ export default function MeusEncontros() {
       return () => {
         isActive = false;
       };
-    }, [])
+    }, [session.accessToken])
   );
 
   const agenda = meusEncontros
@@ -168,6 +172,7 @@ export default function MeusEncontros() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+          <ScalePressable onPress={() => router.push("../avisos")}><Text style={styles.sectionTitle}>Ver avisos dos encontros</Text></ScalePressable>
           <View style={styles.sectionBlock}>
             <Text style={styles.sectionTitle}>Na sua agenda</Text>
             <Text style={styles.sectionSubtitle}>Encontros confirmados ou criados que ainda vao acontecer.</Text>

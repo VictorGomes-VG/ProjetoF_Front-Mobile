@@ -3,7 +3,9 @@ import { Animated, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Te
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useEncontros, useEncontrosStatus } from "../data/encontrosStore";
+import { useDiscovery } from "../data/discoveryStore";
+import DiscoveryControls from "../components/DiscoveryControls";
+import { useDiscoveryFilter } from "../data/discoveryFilters";
 import { type Encontro, type EncontroPreco, type EncontroTipo } from "../data/mockEncontros";
 import FloatingCreateButton from "../components/FloatingCreateButton";
 import SkeletonBlock from "../components/SkeletonBlock";
@@ -43,7 +45,6 @@ const labelPrecoFiltro: Record<PrecoFiltro, string> = {
 };
 
 const distanceOptionsKm = [2, 5, 10, 20, 50];
-const DEFAULT_LOCATION = { latitude: -23.5606, longitude: -46.6614 };
 
 type CalendarTarget = "inicio" | "fim";
 
@@ -170,19 +171,20 @@ function CardEncontro({ item, index }: { item: Encontro; index: number }) {
 
 export default function Home() {
   const headerAnimation = useEntranceAnimation({ delay: 40, distance: 20, scaleFrom: 0.995 });
-  const encontros = useEncontros();
-  const encontrosStatus = useEncontrosStatus();
+  const discovery = useDiscovery();
+  const encontros = discovery.items;
+  const encontrosStatus = { error: discovery.error, isLoading: discovery.loading, isInitialized: discovery.initialized };
   const { location: userLocation, isLoading: locationLoading, error: locationError } = useUserLocation();
   const pageSize = 4;
   const [modalFiltroAberto, setModalFiltroAberto] = useState(false);
-  const [tipoFiltro, setTipoFiltro] = useState<TipoFiltro>("todos");
-  const [precoFiltro, setPrecoFiltro] = useState<PrecoFiltro>("todos");
-  const [apenasComVaga, setApenasComVaga] = useState(false);
-  const [comunidadeFiltro, setComunidadeFiltro] = useState<string[]>([]);
-  const [cidadeFiltro, setCidadeFiltro] = useState("");
-  const [dataInicioFiltro, setDataInicioFiltro] = useState("");
-  const [dataFimFiltro, setDataFimFiltro] = useState("");
-  const [distanciaMaxKm, setDistanciaMaxKm] = useState<number | null>(null);
+  const [tipoFiltro, setTipoFiltro] = useDiscoveryFilter("tipoFiltro");
+  const [precoFiltro, setPrecoFiltro] = useDiscoveryFilter("precoFiltro");
+  const [apenasComVaga, setApenasComVaga] = useDiscoveryFilter("apenasComVaga");
+  const [comunidadeFiltro, setComunidadeFiltro] = useDiscoveryFilter("comunidadeFiltro");
+  const [cidadeFiltro, setCidadeFiltro] = useDiscoveryFilter("cidadeFiltro");
+  const [dataInicioFiltro, setDataInicioFiltro] = useDiscoveryFilter("dataInicioFiltro");
+  const [dataFimFiltro, setDataFimFiltro] = useDiscoveryFilter("dataFimFiltro");
+  const [distanciaMaxKm, setDistanciaMaxKm] = useDiscoveryFilter("distanciaMaxKm");
   const [calendarVisible, setCalendarVisible] = useState(false);
   const [calendarTarget, setCalendarTarget] = useState<CalendarTarget>("inicio");
   const [calendarMonth, setCalendarMonth] = useState(() => {
@@ -215,12 +217,12 @@ export default function Home() {
         encontro.bairro.toLowerCase().includes(cidadeBusca);
       const okDataInicio = !dataInicioFiltro || encontro.data >= dataInicioFiltro;
       const okDataFim = !dataFimFiltro || encontro.data <= dataFimFiltro;
-      const baseLocation = userLocation ?? DEFAULT_LOCATION;
-      const distanciaEvento = distanceInKm(baseLocation, {
+      if (encontro.state === "cancelled" || encontro.state === "started" || (encontro.startsAtUtc && Date.parse(encontro.startsAtUtc) <= Date.now())) return false;
+      const distanciaEvento = userLocation ? distanceInKm(userLocation, {
         latitude: encontro.latitude,
         longitude: encontro.longitude,
-      });
-      const okDistancia = distanciaMaxKm === null || distanciaEvento <= distanciaMaxKm;
+      }) : null;
+      const okDistancia = distanciaMaxKm === null || distanciaEvento === null || distanciaEvento <= distanciaMaxKm;
       return okTipo && okPreco && okVaga && okComunidade && okCidade && okDataInicio && okDataFim && okDistancia;
     });
   }, [
@@ -308,7 +310,7 @@ export default function Home() {
               ? "Obtendo sua localizacao..."
               : userLocation
                 ? `Sua localizacao: ${userLocation.latitude.toFixed(3)}, ${userLocation.longitude.toFixed(3)}`
-                : locationError || "Localizacao indisponivel (usando padrao)"}
+                : locationError || "Localização indisponível. Busque por cidade."}
           </Text>
         </View>
         <ScalePressable style={styles.filterButton} onPress={() => setModalFiltroAberto(true)} pressedScale={0.96}>
@@ -322,17 +324,17 @@ export default function Home() {
         </ScalePressable>
       </Animated.View>
 
+      <DiscoveryControls />
+
       {encontrosStatus.error ? (
         <Animated.View style={[styles.statusBanner, headerAnimation]}>
           <Ionicons
-            name={encontrosStatus.source === "mock" ? "cloud-offline-outline" : "information-circle-outline"}
+            name="information-circle-outline"
             size={16}
             color={friendsZoneTheme.colors.secondary}
           />
           <Text style={styles.statusBannerText}>
-            {encontrosStatus.source === "mock"
-              ? "Modo offline ativo: exibindo encontros locais enquanto a API nao responde."
-              : encontrosStatus.error}
+            {encontrosStatus.error}
           </Text>
         </Animated.View>
       ) : null}
@@ -485,6 +487,7 @@ export default function Home() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
               {distanceOptionsKm.map((km) => (
                 <Pressable
+                  disabled={!userLocation}
                   key={km}
                   onPress={() => setDistanciaMaxKm(km)}
                   style={[styles.chip, distanciaMaxKm === km && styles.chipActive]}
@@ -497,7 +500,7 @@ export default function Home() {
             </ScrollView>
             <View style={styles.distanceRow}>
               <Text style={styles.distanceInfo}>
-                {distanciaMaxKm === null
+                {!userLocation ? "Ative a localização para filtrar por distância. Você pode buscar por cidade." : distanciaMaxKm === null
                   ? "Sem limite de distancia"
                   : `Mostrando eventos ate ${distanciaMaxKm} km da sua localizacao`}
               </Text>

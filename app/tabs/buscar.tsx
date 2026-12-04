@@ -1,13 +1,13 @@
-import { useMemo, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Image } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import MapView, { Callout, Marker } from "react-native-maps";
+import MapView, { Marker } from "../../src/components/AppMap";
 import { router } from "expo-router";
-import { useEncontros } from "../data/encontrosStore";
+import { useDiscovery } from "../data/discoveryStore";
+import DiscoveryControls from "../components/DiscoveryControls";
+import { useDiscoveryFilter } from "../data/discoveryFilters";
 import { type Encontro, type EncontroPreco, type EncontroTipo } from "../data/mockEncontros";
-import FloatingCreateButton from "../components/FloatingCreateButton";
-import AvaliacaoInfo, { getMedalhaAvaliacao } from "../components/AvaliacaoInfo";
 import { useUserLocation } from "../hooks/useUserLocation";
 import { friendsZoneTheme } from "../theme";
 
@@ -18,7 +18,6 @@ type CalendarTarget = "inicio" | "fim";
 const tipos: TipoFiltro[] = ["todos", "esporte", "networking", "games", "musica", "cafe"];
 const precos: PrecoFiltro[] = ["todos", "gratis", "pago"];
 const distanceOptionsKm = [2, 5, 10, 20, 50];
-const DEFAULT_LOCATION = { latitude: -23.5606, longitude: -46.6614 };
 const weekDays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sab"];
 
 const labelsTipo: Record<TipoFiltro, string> = {
@@ -42,22 +41,6 @@ const corPorTipo: Record<EncontroTipo, string> = {
   games: "#B85FCF",
   musica: "#F97316",
   cafe: "#A56C43",
-};
-
-const iconePorTipo: Record<EncontroTipo, keyof typeof Ionicons.glyphMap> = {
-  esporte: "walk",
-  networking: "briefcase",
-  games: "game-controller",
-  musica: "musical-notes",
-  cafe: "restaurant",
-};
-
-const imagemPorTipo: Record<EncontroTipo, string> = {
-  esporte: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1200&q=80",
-  networking: "https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80",
-  games: "https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=1200&q=80",
-  musica: "https://images.unsplash.com/photo-1511379938547-c1f69419868d?auto=format&fit=crop&w=1200&q=80",
-  cafe: "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1200&q=80",
 };
 
 function formatIsoDate(date: Date) {
@@ -98,20 +81,42 @@ function distanceInKm(
 }
 
 export default function Buscar() {
-  const encontros = useEncontros();
+  const { items: encontros, city: discoveryCity } = useDiscovery();
+  const map = useRef<MapView>(null);
+  const fittedCity = useRef<string | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  useEffect(() => {
+    if (!mapReady || encontros.length === 0 || fittedCity.current === discoveryCity) return;
+    map.current?.fitToCoordinates(encontros.map((item) => ({ latitude: item.latitude, longitude: item.longitude })), { edgePadding: { top: 300, bottom: 100, left: 40, right: 40 }, animated: true });
+    fittedCity.current = discoveryCity;
+  }, [discoveryCity, encontros, mapReady]);
   const { location: userLocation } = useUserLocation();
 
-  const [tipoFiltro, setTipoFiltro] = useState<TipoFiltro>("todos");
-  const [precoFiltro, setPrecoFiltro] = useState<PrecoFiltro>("todos");
-  const [apenasComVaga, setApenasComVaga] = useState(false);
-  const [comunidadeFiltro, setComunidadeFiltro] = useState<string[]>([]);
-  const [cidadeFiltro, setCidadeFiltro] = useState("");
-  const [dataInicioFiltro, setDataInicioFiltro] = useState("");
-  const [dataFimFiltro, setDataFimFiltro] = useState("");
-  const [distanciaMaxKm, setDistanciaMaxKm] = useState<number | null>(null);
+  const [tipoFiltro, setTipoFiltro] = useDiscoveryFilter("tipoFiltro");
+  const [precoFiltro, setPrecoFiltro] = useDiscoveryFilter("precoFiltro");
+  const [apenasComVaga, setApenasComVaga] = useDiscoveryFilter("apenasComVaga");
+  const [comunidadeFiltro, setComunidadeFiltro] = useDiscoveryFilter("comunidadeFiltro");
+  const [cidadeFiltro, setCidadeFiltro] = useDiscoveryFilter("cidadeFiltro");
+  const [dataInicioFiltro, setDataInicioFiltro] = useDiscoveryFilter("dataInicioFiltro");
+  const [dataFimFiltro, setDataFimFiltro] = useDiscoveryFilter("dataFimFiltro");
+  const [distanciaMaxKm, setDistanciaMaxKm] = useDiscoveryFilter("distanciaMaxKm");
   const [busca, setBusca] = useState("");
+  const [buscaAberta, setBuscaAberta] = useState(false);
 
   const [selecionado, setSelecionado] = useState<Encontro | null>(null);
+  const [painelExpandido, setPainelExpandido] = useState(false);
+  const [fotosComErro, setFotosComErro] = useState<string[]>([]);
+  const { height: alturaTela, width: larguraTela } = useWindowDimensions();
+  const fotosEncontro = selecionado ? Array.from(new Set([...(selecionado.imagensUrls || []), ...(selecionado.imagemUrl ? [selecionado.imagemUrl] : [])])).filter((url) => url.trim() && !fotosComErro.includes(url)) : [];
+  const gestoPainel = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponderCapture: (_, gesture) => Math.abs(gesture.dy) > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+    onPanResponderRelease: (_, gesture) => {
+      if (gesture.dy < -30 || gesture.vy < -0.5) setPainelExpandido(true);
+      else if (gesture.dy > 30 || gesture.vy > 0.5) setPainelExpandido(false);
+      else setPainelExpandido((atual) => !atual);
+    },
+  })).current;
   const [modalFiltroAberto, setModalFiltroAberto] = useState(false);
   const [calendarVisible, setCalendarVisible] = useState(false);
   const [calendarTarget, setCalendarTarget] = useState<CalendarTarget>("inicio");
@@ -144,12 +149,12 @@ export default function Buscar() {
         encontro.bairro.toLowerCase().includes(cidadeBusca);
       const matchDataInicio = !dataInicioFiltro || encontro.data >= dataInicioFiltro;
       const matchDataFim = !dataFimFiltro || encontro.data <= dataFimFiltro;
-      const baseLocation = userLocation ?? DEFAULT_LOCATION;
-      const distanciaEvento = distanceInKm(baseLocation, {
+      if (encontro.state === "cancelled" || encontro.state === "started" || (encontro.startsAtUtc && Date.parse(encontro.startsAtUtc) <= Date.now())) return false;
+      const distanciaEvento = userLocation ? distanceInKm(userLocation, {
         latitude: encontro.latitude,
         longitude: encontro.longitude,
-      });
-      const matchDistancia = distanciaMaxKm === null || distanciaEvento <= distanciaMaxKm;
+      }) : null;
+      const matchDistancia = distanciaMaxKm === null || distanciaEvento === null || distanciaEvento <= distanciaMaxKm;
       const matchBusca =
         !texto ||
         encontro.titulo.toLowerCase().includes(texto) ||
@@ -226,12 +231,14 @@ export default function Buscar() {
   return (
     <View style={styles.container}>
       <MapView
+        ref={map}
+        onMapReady={() => setMapReady(true)}
         style={StyleSheet.absoluteFill}
         initialRegion={{
-          latitude: -23.5606,
-          longitude: -46.6614,
-          latitudeDelta: 0.12,
-          longitudeDelta: 0.12,
+          latitude: -23.5505,
+          longitude: -46.6333,
+          latitudeDelta: 0.18,
+          longitudeDelta: 0.18,
         }}
       >
         {userLocation && (
@@ -245,102 +252,61 @@ export default function Buscar() {
           <Marker
             key={encontro.id}
             coordinate={{ latitude: encontro.latitude, longitude: encontro.longitude }}
-            onPress={() => setSelecionado(encontro)}
+            onPress={(event) => { event.stopPropagation(); setSelecionado(encontro); setPainelExpandido(false); }}
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <View style={styles.pinWrap}>
               <View style={[styles.customPin, { backgroundColor: corPorTipo[encontro.tipo] }]}>
-                <Ionicons name={iconePorTipo[encontro.tipo]} color="#fff" size={15} />
+                <Text style={{ fontSize: 19 }} accessibilityLabel={`${encontro.pinEmoji || "📍"} ${encontro.titulo}`}>{encontro.pinEmoji || "📍"}</Text>
               </View>
             </View>
-            <Callout onPress={() => setSelecionado(encontro)}>
-              <View style={styles.callout}>
-                <Text style={styles.calloutTitle}>{encontro.titulo}</Text>
-                <Text style={styles.calloutText}>{`${labelsTipo[encontro.tipo]} | ${encontro.bairro}`}</Text>
-                <Text style={styles.calloutText}>{`${encontro.data} | ${encontro.hora}`}</Text>
-              </View>
-            </Callout>
           </Marker>
         ))}
       </MapView>
 
       <SafeAreaView pointerEvents="box-none" style={styles.overlay}>
-        <View style={styles.topPanel}>
-          <View style={styles.headerRow}>
-            <View>
-              <Text style={styles.headerTitle}>Descubra no mapa</Text>
-              <Text style={styles.headerSubtitle}>{`${encontrosFiltrados.length} encontros visiveis perto de voce`}</Text>
-            </View>
-            <Pressable onPress={() => setModalFiltroAberto(true)} style={styles.filterToggleButton}>
-              <Ionicons name="options-outline" size={16} color="#0F172A" />
-              <Text style={styles.filterToggleText}>Filtros</Text>
-              {totalFiltrosAtivos > 0 && (
-                <View style={styles.filterBadge}>
-                  <Text style={styles.filterBadgeText}>{totalFiltrosAtivos}</Text>
-                </View>
-              )}
+        <View style={styles.mapTop}>
+          <View style={styles.mapSearchBar}>
+            <Pressable accessibilityRole="button" accessibilityLabel={buscaAberta ? "Fechar busca" : "Abrir busca"} onPress={() => setBuscaAberta(!buscaAberta)} style={styles.searchIconButton}>
+              <Ionicons name={buscaAberta ? "arrow-back" : "search"} size={22} color={friendsZoneTheme.colors.primary} />
             </Pressable>
+            {buscaAberta ? <TextInput autoFocus accessibilityLabel="Buscar encontros" value={busca} onChangeText={setBusca} placeholder="Busque encontros, bairros ou cidades" placeholderTextColor="#718096" style={styles.mapSearchInput} /> : <Pressable accessibilityRole="button" accessibilityLabel="Buscar encontros" onPress={() => setBuscaAberta(true)} style={styles.mapSearchPrompt}><Text style={styles.mapSearchPlaceholder} numberOfLines={1}>{busca.trim() || "Encontre seu próximo encontro"}</Text></Pressable>}
+            {busca.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Limpar busca" onPress={() => setBusca("")} style={styles.searchIconButton}><Ionicons name="close-circle" size={20} color="#94A3B8" /></Pressable> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Abrir filtros" onPress={() => setModalFiltroAberto(true)} style={styles.searchIconButton}><Ionicons name="options-outline" size={22} color={friendsZoneTheme.colors.text} />{totalFiltrosAtivos > 0 ? <View style={styles.searchIndicator} /> : null}</Pressable>
           </View>
-
-          <View style={styles.searchRow}>
-            <Ionicons name="search" size={16} color="#64748B" />
-            <TextInput
-              value={busca}
-              onChangeText={setBusca}
-              placeholder="Busque por titulo, bairro ou cidade"
-              placeholderTextColor="#94A3B8"
-              style={styles.searchInput}
-            />
-          </View>
-          <Text style={styles.mapHint}>Toque em um pin para abrir o resumo rapido e entrar nos detalhes.</Text>
+          {buscaAberta ? <View style={styles.discoveryPanel}><DiscoveryControls /></View> : null}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.quickFilters}>
+            {tipos.map((tipo) => <Pressable key={tipo} accessibilityRole="button" accessibilityState={{ selected: tipoFiltro === tipo }} onPress={() => setTipoFiltro(tipo)} style={[styles.quickChip, tipoFiltro === tipo && styles.quickChipActive]}><Text style={[styles.quickChipText, tipoFiltro === tipo && styles.quickChipTextActive]}>{labelsTipo[tipo]}</Text></Pressable>)}
+          </ScrollView>
         </View>
       </SafeAreaView>
-      <Modal visible={!!selecionado} transparent animationType="fade" onRequestClose={() => setSelecionado(null)}>
-        {selecionado && (
-          <View style={styles.previewBackdrop}>
-            <View style={styles.previewCard}>
-              <Image
-                source={{ uri: selecionado.imagemUrl || imagemPorTipo[selecionado.tipo] }}
-                style={styles.previewImage}
-              />
-              <View style={styles.previewBody}>
-                <Text style={styles.bottomTitle}>{selecionado.titulo}</Text>
-                <View style={styles.previewRatingRow}>
-                  <AvaliacaoInfo nota={selecionado.nota} totalAvaliacoes={selecionado.totalAvaliacoes} />
-                  {getMedalhaAvaliacao(selecionado.nota, selecionado.totalAvaliacoes) && (
-                    <View style={styles.previewMedalha}>
-                      <Text style={styles.previewMedalhaText}>
-                        {getMedalhaAvaliacao(selecionado.nota, selecionado.totalAvaliacoes)}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-                <Text style={styles.bottomText}>{`${labelsTipo[selecionado.tipo]} | ${selecionado.bairro}`}</Text>
-                <Text style={styles.bottomText}>{`${selecionado.participantes}/${selecionado.capacidade} participantes`}</Text>
-                <Text style={styles.bottomText}>{`${selecionado.data} | ${selecionado.hora}`}</Text>
-                <Text style={styles.bottomText}>{selecionado.comunidadeTags.join(" • ")}</Text>
-                <View style={styles.bottomActions}>
-                  <Pressable style={styles.ghostButton} onPress={() => setSelecionado(null)}>
-                    <Text style={styles.ghostButtonText}>Fechar</Text>
-                  </Pressable>
-                  <Pressable
-                    style={styles.primaryButton}
-                    onPress={() => {
-                      setSelecionado(null);
-                      router.push({
-                        pathname: "/detalhes",
-                        params: { id: selecionado.id },
-                      });
-                    }}
-                  >
-                    <Text style={styles.primaryButtonText}>Ver detalhes</Text>
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-          </View>
-        )}
-      </Modal>
+      <View pointerEvents="box-none" style={styles.mapActions}>
+        {userLocation ? <Pressable accessibilityRole="button" accessibilityLabel="Centralizar na minha localização" style={styles.mapAction} onPress={() => map.current?.animateToRegion({ ...userLocation, latitudeDelta: 0.04, longitudeDelta: 0.04 })}><Ionicons name="locate-outline" size={24} color={friendsZoneTheme.colors.primary} /></Pressable> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel="Criar encontro" style={styles.mapAction} onPress={() => router.push("/criar-encontro")}><Ionicons name="add" size={28} color={friendsZoneTheme.colors.primary} /></Pressable>
+      </View>
+      {selecionado ? <View style={styles.mapSheet}>
+        <View {...gestoPainel.panHandlers} accessible accessibilityRole="button" accessibilityLabel={painelExpandido ? "Recolher detalhes do encontro" : "Expandir detalhes do encontro"} accessibilityHint="Toque ou arraste para alterar o tamanho do painel" onAccessibilityTap={() => setPainelExpandido((atual) => !atual)} style={styles.sheetHandleTouch}><View style={styles.sheetHandle} /></View>
+        <View style={styles.sheetSelected}>
+          <View style={styles.sheetEmoji}><Text style={styles.sheetEmojiText}>{selecionado.pinEmoji || "📍"}</Text></View>
+          <View style={styles.sheetCopy}><Text numberOfLines={1} style={styles.sheetTitle}>{selecionado.titulo}</Text><Text numberOfLines={1} style={styles.sheetSubtitle}>{`${selecionado.bairro} · ${selecionado.data} às ${selecionado.hora}`}</Text><Text style={styles.sheetSubtitle}>{`${selecionado.participantes}/${selecionado.capacidade} participantes`}</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Fechar resumo" onPress={() => { setSelecionado(null); setPainelExpandido(false); }} style={styles.sheetClose}><Ionicons name="close" size={20} color={friendsZoneTheme.colors.textMuted} /></Pressable>
+        </View>
+        {selecionado && fotosEncontro.length > 0 ? <View style={styles.photoSection}>
+          <Text style={styles.photoHeading}>Fotos do encontro</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="Fotos do encontro" contentContainerStyle={styles.photoList}>
+            {fotosEncontro.map((url, index) => <Image key={url} source={{ uri: url }} accessibilityLabel={`Foto ${index + 1} do encontro`} onError={() => setFotosComErro((anteriores) => [...anteriores, url])} style={[styles.photo, { width: Math.min(larguraTela * 0.56, 250) }]} />)}
+          </ScrollView>
+        </View> : null}
+        {selecionado && painelExpandido ? <ScrollView style={{ maxHeight: Math.max(120, alturaTela * 0.38) }} showsVerticalScrollIndicator contentContainerStyle={styles.sheetDetails}>
+          <Text style={styles.sheetDetailLabel}>Sobre o encontro</Text>
+          <Text style={styles.sheetDetailText}>{selecionado.descricao}</Text>
+          <View style={styles.sheetDetailRow}><Ionicons name="location-outline" size={19} color={friendsZoneTheme.colors.secondary} /><Text style={styles.sheetDetailText}>{selecionado.endereco} · {selecionado.bairro}, {selecionado.cidade}</Text></View>
+          <View style={styles.sheetDetailRow}><Ionicons name="calendar-outline" size={19} color={friendsZoneTheme.colors.secondary} /><Text style={styles.sheetDetailText}>{selecionado.data} às {selecionado.hora}</Text></View>
+          <View style={styles.sheetDetailRow}><Ionicons name="people-outline" size={19} color={friendsZoneTheme.colors.secondary} /><Text style={styles.sheetDetailText}>{selecionado.participantes}/{selecionado.capacidade} participantes · {labelsPreco[selecionado.preco]}</Text></View>
+          <View style={styles.sheetDetailRow}><Ionicons name="person-outline" size={19} color={friendsZoneTheme.colors.secondary} /><Text style={styles.sheetDetailText}>Organizado por {selecionado.anfitriao}</Text></View>
+        </ScrollView> : null}
+        <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/detalhes", params: { id: selecionado.id } })} style={styles.sheetLink}><Text style={styles.sheetLinkText}>Ver detalhes</Text><Ionicons name="arrow-forward" size={17} color={friendsZoneTheme.colors.secondary} /></Pressable>
+      </View> : null}
 
       <Modal visible={modalFiltroAberto} transparent animationType="fade" onRequestClose={() => setModalFiltroAberto(false)}>
         <View style={styles.modalBackdrop}>
@@ -428,8 +394,10 @@ export default function Buscar() {
 
             <Text style={styles.modalSectionTitle}>Distancia do evento</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+              {!userLocation ? <Text>Ative a localização para usar distância ou busque por cidade.</Text> : null}
               {distanceOptionsKm.map((km) => (
                 <Pressable
+                  disabled={!userLocation}
                   key={km}
                   onPress={() => setDistanciaMaxKm(km)}
                   style={[styles.chip, distanciaMaxKm === km && styles.chipActive]}
@@ -524,7 +492,6 @@ export default function Buscar() {
           </View>
         </View>
       </Modal>
-      <FloatingCreateButton />
     </View>
   );
 }
@@ -534,12 +501,71 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: friendsZoneTheme.colors.background,
   },
+  mapTop: { marginTop: 8, gap: 10 },
+  mapSearchBar: { marginHorizontal: 16, height: 56, borderRadius: 28, backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", paddingHorizontal: 4, ...friendsZoneTheme.shadows.card },
+  searchIconButton: { width: 46, height: 48, alignItems: "center", justifyContent: "center" },
+  mapSearchPrompt: { flex: 1, justifyContent: "center", height: "100%" },
+  mapSearchPlaceholder: { color: "#667085", fontSize: 15 },
+  mapSearchInput: { flex: 1, height: "100%", fontSize: 15, color: friendsZoneTheme.colors.text },
+  discoveryPanel: { marginHorizontal: 16, padding: 12, borderRadius: 18, backgroundColor: "#FFFFFF", ...friendsZoneTheme.shadows.card },
+  quickFilters: { paddingHorizontal: 16, gap: 8, paddingBottom: 4 },
+  quickChip: { backgroundColor: "#FFFFFF", paddingHorizontal: 17, height: 40, borderRadius: 22, justifyContent: "center", ...friendsZoneTheme.shadows.card },
+  quickChipActive: { backgroundColor: friendsZoneTheme.colors.secondary },
+  quickChipText: { fontSize: 13, fontWeight: "600", color: friendsZoneTheme.colors.text },
+  quickChipTextActive: { color: "#FFFFFF" },
+  mapActions: { position: "absolute", right: 16, bottom: 255, gap: 10, alignItems: "center" },
+  mapAction: { width: 48, height: 48, borderRadius: 16, backgroundColor: friendsZoneTheme.colors.surface, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: friendsZoneTheme.colors.border, ...friendsZoneTheme.shadows.card },
+  mapSheet: { position: "absolute", bottom: 86, left: 12, right: 12, borderRadius: 25, paddingHorizontal: 19, paddingBottom: 16, paddingTop: 9, backgroundColor: friendsZoneTheme.colors.surface, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, ...friendsZoneTheme.shadows.card },
+  sheetHandleTouch: { minHeight: 32, alignItems: "center", justifyContent: "flex-start", paddingTop: 3 },
+  sheetHandle: { width: 38, height: 4, borderRadius: 4, backgroundColor: friendsZoneTheme.colors.borderStrong },
+  photoSection: { marginTop: 14, gap: 8 },
+  photoHeading: { fontSize: 13, fontWeight: "700", color: friendsZoneTheme.colors.text },
+  photoList: { gap: 8, paddingRight: 4 },
+  photo: { height: 100, borderRadius: 14, backgroundColor: friendsZoneTheme.colors.surfaceAlt },
+  sheetDetails: { paddingTop: 18, paddingBottom: 4, gap: 13 },
+  sheetDetailLabel: { fontSize: 15, fontWeight: "700", color: friendsZoneTheme.colors.text },
+  sheetDetailText: { flexShrink: 1, fontSize: 14, lineHeight: 20, color: friendsZoneTheme.colors.textMuted },
+  sheetDetailRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  sheetHeading: { flexDirection: "row", alignItems: "center", gap: 12 },
+  sheetCopy: { flex: 1, gap: 4 },
+  sheetTitle: { fontSize: 17, fontWeight: "800", color: friendsZoneTheme.colors.text },
+  sheetSubtitle: { fontSize: 12, lineHeight: 18, color: friendsZoneTheme.colors.textMuted },
+  sheetIcon: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: friendsZoneTheme.colors.secondarySoft },
+  sheetLink: { minHeight: 36, marginTop: 9, flexDirection: "row", alignItems: "center", gap: 7 },
+  sheetLinkText: { color: friendsZoneTheme.colors.secondary, fontSize: 13, fontWeight: "700" },
+  sheetSelected: { flexDirection: "row", gap: 12, alignItems: "center" },
+  sheetEmoji: { width: 46, height: 46, borderRadius: 15, backgroundColor: friendsZoneTheme.colors.secondarySoft, alignItems: "center", justifyContent: "center" },
+  sheetEmojiText: { fontSize: 25 },
+  sheetClose: { alignSelf: "flex-start", padding: 4 },
   overlay: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
   },
+  searchButton: {
+    marginLeft: 16,
+    marginTop: 8,
+    width: 52,
+    height: 52,
+    borderRadius: 18,
+    backgroundColor: friendsZoneTheme.colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: friendsZoneTheme.colors.border,
+    ...friendsZoneTheme.shadows.card,
+  },
+  searchIndicator: {
+    position: "absolute",
+    right: 8,
+    top: 8,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: friendsZoneTheme.colors.secondary,
+  },
+  closeSearchButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   topPanel: {
     marginHorizontal: 14,
     marginTop: 6,
@@ -547,7 +573,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,248,242,0.96)",
     padding: 14,
     gap: 10,
-    elevation: 8,
     borderWidth: 1,
     borderColor: friendsZoneTheme.colors.border,
     ...friendsZoneTheme.shadows.card,
@@ -819,9 +844,9 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   customPin: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
