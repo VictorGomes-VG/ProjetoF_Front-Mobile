@@ -21,4 +21,4 @@ jobs:
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
-      - run: eas build --platform android --profile preview --non-interactive --no-wait
+      - run: eas env:exec preview "eas build --platform android --profile preview --non-interactive --no-wait" --non-interactive
