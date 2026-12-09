@@ -1,9 +1,13 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import ProfileEditor from "../app/components/ProfileEditor";
-import { saveProfile } from "../app/data/authStore";
+import { refreshCurrentUser, saveProfile } from "../app/data/authStore";
+import * as ImagePicker from "expo-image-picker";
+import { uploadProfilePhoto } from "../app/services/friendZoneApi";
 import { type UserProfile } from "../app/services/friendZoneApi";
 
-jest.mock("../app/data/authStore", () => ({ saveProfile: jest.fn() }));
+jest.mock("../app/data/authStore", () => ({ saveProfile: jest.fn(), refreshCurrentUser: jest.fn() }));
+jest.mock("expo-image-picker", () => ({ launchImageLibraryAsync: jest.fn() }));
+jest.mock("../app/services/friendZoneApi", () => ({ ...jest.requireActual("../app/services/friendZoneApi"), uploadProfilePhoto: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 
 const user: UserProfile = { id: "1", fullName: "Marina", city: "Santos", email: "marina@example.test", bio: "Cinema", interests: ["Cinema", "Fotografia"], plan: "starter", maxEventCapacity: 10 };
@@ -62,4 +66,26 @@ test("saving blocks duplicate requests and Android back dismissal", async () => 
   expect(onClose).not.toHaveBeenCalled();
   await act(async () => { resolve(user); });
   expect(onSaved).toHaveBeenCalledTimes(1);
+});
+
+
+test("a selected photo is uploaded on save and refreshes the current user", async () => {
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({ canceled: false, assets: [{ uri: "file:///test.jpg", mimeType: "image/jpeg" }] } as never);
+  jest.mocked(uploadProfilePhoto).mockResolvedValueOnce({ id: "photo-1" });
+  jest.mocked(refreshCurrentUser).mockResolvedValueOnce({ ...user, profilePhotoId: "photo-1" });
+  await act(async () => { screen.root.findByProps({ accessibilityLabel: "Escolher foto de perfil" }).props.onPress(); });
+  await submit();
+  expect(uploadProfilePhoto).toHaveBeenCalledWith("file:///test.jpg", "image/jpeg");
+  expect(refreshCurrentUser).toHaveBeenCalledTimes(1);
+  expect(save).not.toHaveBeenCalled();
+  expect(onSaved).toHaveBeenCalledTimes(1);
+});
+
+test("failed photo uploads show an error and keep the editor open", async () => {
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({ canceled: false, assets: [{ uri: "file:///test.jpg", mimeType: "image/jpeg" }] } as never);
+  jest.mocked(uploadProfilePhoto).mockRejectedValueOnce(new Error("Foto muito grande"));
+  await act(async () => { screen.root.findByProps({ accessibilityLabel: "Escolher foto de perfil" }).props.onPress(); });
+  await submit();
+  expect(screen.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe("Foto muito grande");
+  expect(onSaved).not.toHaveBeenCalled();
 });

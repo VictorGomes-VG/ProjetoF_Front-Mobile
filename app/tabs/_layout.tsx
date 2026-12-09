@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useAuthSession } from "../data/authStore";
 import { friendsZoneTheme } from "../theme";
 import { useUnreadNotices } from "../hooks/useUnreadNotices";
+import { usePushNotifications } from "../hooks/usePushNotifications";
 
 export const unstable_settings = {
   initialRouteName: "buscar",
@@ -53,6 +54,7 @@ function TabIcon({
 export default function Layout() {
   const session = useAuthSession();
   const unread = useUnreadNotices();
+  usePushNotifications(session.accessToken);
 
   if (!session.isInitialized) {
     return null;
@@ -84,7 +86,7 @@ export default function Layout() {
           paddingTop: 8,
           backgroundColor: friendsZoneTheme.colors.surface,
           elevation: 10,
-          shadowColor: "#7C5338",
+          shadowColor: friendsZoneTheme.shadows.card.shadowColor,
           shadowOpacity: 0.14,
           shadowRadius: 18,
           shadowOffset: { width: 0, height: 4 },

@@ -1,16 +1,18 @@
-import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { logout, useAuthSession } from "../data/authStore";
-import { fetchMyEvents } from "../services/friendZoneApi";
-import { friendsZoneTheme } from "../theme";
+import { fetchMyEvents, mediaUrl } from "../services/friendZoneApi";
+import { friendsZoneTheme, useThemeSettings } from "../theme";
 import ProfileEditor from "../components/ProfileEditor";
 import { calculateProfileStats, getProfileInitials, type ProfileStats } from "../utils/profile";
 
 export default function Perfil() {
+  useThemeSettings();
+  const styles = createStyles();
   const session = useAuthSession();
   const insets = useSafeAreaInsets();
   const [stats, setStats] = useState<ProfileStats | null>(null);
@@ -18,8 +20,10 @@ export default function Perfil() {
   const [statsError, setStatsError] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [photoFailed, setPhotoFailed] = useState(false);
   const requestId = useRef(0);
   const user = session.user;
+  useEffect(() => setPhotoFailed(false), [user?.profilePhotoId]);
 
   const loadStats = useCallback(async () => {
     const id = ++requestId.current;
@@ -56,7 +60,7 @@ export default function Perfil() {
         <View style={styles.heroCard}>
           <View style={styles.identityRow}>
             <View style={styles.avatar} accessibilityLabel={`Iniciais de ${user?.fullName ?? "seu perfil"}`}>
-              <Text style={styles.initials}>{getProfileInitials(user?.fullName ?? "")}</Text>
+              {user?.profilePhotoId && !photoFailed ? <Image source={{ uri: mediaUrl(user.profilePhotoId) }} onError={() => setPhotoFailed(true)} style={styles.avatarImage} /> : <Text style={styles.initials}>{getProfileInitials(user?.fullName ?? "")}</Text>}
             </View>
             <View style={styles.identity}>
               <Text style={styles.name}>{user?.fullName ?? "Seu perfil"}</Text>
@@ -67,7 +71,7 @@ export default function Perfil() {
             </View>
           </View>
           <Pressable accessibilityRole="button" onPress={openEditor} style={styles.editButton}>
-            <Ionicons name="create-outline" size={19} color={friendsZoneTheme.colors.white} />
+            <Ionicons name="create-outline" size={19} color={friendsZoneTheme.colors.onAction} />
             <Text style={styles.editButtonText}>Editar perfil</Text>
           </Pressable>
         </View>
@@ -124,10 +128,12 @@ export default function Perfil() {
 }
 
 function Stat({ value, label, icon }: { value: number; label: string; icon: keyof typeof Ionicons.glyphMap }) {
+  const styles = createStyles();
   return <View style={styles.statItem}><Ionicons name={icon} size={19} color={friendsZoneTheme.colors.secondary} /><Text style={styles.statValue}>{value}</Text><Text style={styles.statLabel}>{label}</Text></View>;
 }
 
-const styles = StyleSheet.create({
+function createStyles() {
+  return StyleSheet.create({
   container: { flex: 1, backgroundColor: friendsZoneTheme.colors.background },
   content: { padding: 20, gap: 16 },
   pageHeading: { gap: 6, marginBottom: 4 },
@@ -136,13 +142,14 @@ const styles = StyleSheet.create({
   heroCard: { backgroundColor: friendsZoneTheme.colors.surface, padding: 20, borderRadius: 22, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, gap: 20 },
   identityRow: { flexDirection: "row", alignItems: "center", gap: 16 },
   avatar: { width: 76, height: 76, borderRadius: 38, alignItems: "center", justifyContent: "center", backgroundColor: friendsZoneTheme.colors.primarySoft },
+  avatarImage: { width: 76, height: 76, borderRadius: 38 },
   initials: { fontSize: 25, fontWeight: "800", color: friendsZoneTheme.colors.primary },
   identity: { flex: 1, gap: 8 },
   name: { fontSize: 22, fontWeight: "700", color: friendsZoneTheme.colors.text },
   locationRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   locationText: { flex: 1, color: friendsZoneTheme.colors.textMuted, fontSize: 14 },
-  editButton: { minHeight: 48, borderRadius: 14, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", padding: 12, backgroundColor: friendsZoneTheme.colors.secondary },
-  editButtonText: { color: friendsZoneTheme.colors.white, fontSize: 15, fontWeight: "700" },
+  editButton: { minHeight: 48, borderRadius: 14, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", padding: 12, backgroundColor: friendsZoneTheme.colors.action },
+  editButtonText: { color: friendsZoneTheme.colors.onAction, fontSize: 15, fontWeight: "700" },
   success: { flexDirection: "row", gap: 8, alignItems: "center", padding: 12, borderRadius: 14, backgroundColor: friendsZoneTheme.colors.secondarySoft },
   successText: { flex: 1, color: friendsZoneTheme.colors.secondary, lineHeight: 20 },
   card: { backgroundColor: friendsZoneTheme.colors.surface, borderRadius: 18, padding: 18, gap: 12, borderWidth: 1, borderColor: friendsZoneTheme.colors.border },
@@ -171,3 +178,4 @@ const styles = StyleSheet.create({
   logoutButton: { minHeight: 48, flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 8, marginTop: 8 },
   logoutText: { color: friendsZoneTheme.colors.danger, fontWeight: "600", fontSize: 14 },
 });
+}

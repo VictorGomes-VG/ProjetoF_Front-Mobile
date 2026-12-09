@@ -8,6 +8,7 @@ import {
   fetchCurrentUser,
   loginWithPassword,
   registerUser,
+  revokeRemoteSession,
   setApiAccessToken,
   updateCurrentUser,
 } from "../services/friendZoneApi";
@@ -253,7 +254,9 @@ export async function refreshCurrentUser() {
 }
 
 export function logout() {
+  const token = authState.accessToken;
   void applySession(null);
+  if (token) void revokeRemoteSession(token).catch(() => {});
 }
 
 export async function saveProfile(input: UpdateProfileInput) {

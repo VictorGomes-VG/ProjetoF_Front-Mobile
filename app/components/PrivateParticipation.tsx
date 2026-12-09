@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { decideParticipation, getMyRequest, getParticipationRequests, requestParticipation, type ParticipationRequest } from "../services/friendZoneApi";
-import { friendsZoneTheme as theme } from "../theme";
+import { friendsZoneTheme as theme, useThemeSettings } from "../theme";
 
 type Props = { eventId: string; isOwner: boolean; isJoined: boolean; unavailable: boolean; full: boolean; onChanged: () => void };
 export default function PrivateParticipation({ eventId, isOwner, isJoined, unavailable, full, onChanged }: Props) {
+  useThemeSettings();
+  const styles = createStyles();
   const [status, setStatus] = useState<string | null>(null);
   const [requests, setRequests] = useState<ParticipationRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -20,4 +22,6 @@ export default function PrivateParticipation({ eventId, isOwner, isJoined, unava
   if (isJoined) return null;
   return <View style={styles.box}><Pressable accessibilityRole="button" disabled={busy || unavailable || full || status === "pending"} onPress={() => void submit()} style={[styles.request, (busy || unavailable || full || status === "pending") && styles.disabled]}><Text style={styles.approveText}>{status === "pending" ? "Solicitação enviada" : unavailable ? "Encontro indisponível" : full ? "Encontro lotado" : "Solicitar participação"}</Text></Pressable><Text style={styles.hint}>{status === "pending" ? "Aguarde a resposta do anfitrião." : status === "rejected" ? "Seu pedido anterior não foi aprovado. Você pode solicitar novamente." : "O anfitrião precisa aprovar seu pedido."}</Text></View>;
 }
-const styles = StyleSheet.create({ box: { gap: 10, paddingVertical: 8 }, title: { color: theme.colors.text, fontSize: 15, fontWeight: "800" }, hint: { color: theme.colors.textMuted, fontSize: 13, lineHeight: 19 }, link: { color: theme.colors.secondary, fontWeight: "700" }, row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }, name: { flex: 1, minWidth: 100, color: theme.colors.text, fontWeight: "700" }, approve: { backgroundColor: theme.colors.secondary, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 }, decline: { backgroundColor: theme.colors.secondarySoft, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 }, declineText: { color: theme.colors.secondary, fontWeight: "700" }, approveText: { color: "#fff", fontWeight: "800" }, request: { backgroundColor: theme.colors.secondary, borderRadius: 12, minHeight: 48, alignItems: "center", justifyContent: "center" }, disabled: { opacity: 0.55 } });
+function createStyles() {
+  return StyleSheet.create({ box: { gap: 10, paddingVertical: 8 }, title: { color: theme.colors.text, fontSize: 15, fontWeight: "800" }, hint: { color: theme.colors.textMuted, fontSize: 13, lineHeight: 19 }, link: { color: theme.colors.secondary, fontWeight: "700" }, row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }, name: { flex: 1, minWidth: 100, color: theme.colors.text, fontWeight: "700" }, approve: { backgroundColor: theme.colors.action, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 }, decline: { backgroundColor: theme.colors.secondarySoft, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 }, declineText: { color: theme.colors.secondary, fontWeight: "700" }, approveText: { color: theme.colors.onAction, fontWeight: "800" }, request: { backgroundColor: theme.colors.action, borderRadius: 12, minHeight: 48, alignItems: "center", justifyContent: "center" }, disabled: { opacity: 0.55 } });
+}

@@ -49,10 +49,12 @@ export function useUserLocation() {
         "A localizacao demorou demais para responder."
       );
 
-      setLocation({
+      const position = {
         latitude: current.coords.latitude,
         longitude: current.coords.longitude,
-      });
+      };
+      setLocation(position);
+      return position;
     } catch (error) {
       setLocation(null);
       setError(error instanceof Error ? error.message : "Nao foi possivel obter sua localizacao.");

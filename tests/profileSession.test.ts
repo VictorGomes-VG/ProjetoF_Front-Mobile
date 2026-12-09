@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 
 jest.mock("expo-secure-store", () => ({ setItemAsync: jest.fn().mockResolvedValue(undefined), deleteItemAsync: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("../app/data/encontrosStore", () => ({ resetEncontrosState: jest.fn() }));
-jest.mock("../app/services/friendZoneApi", () => ({ ApiError: class extends Error {}, registerUser: jest.fn(), updateCurrentUser: jest.fn(), setApiAccessToken: jest.fn() }));
+jest.mock("../app/services/friendZoneApi", () => ({ ApiError: class extends Error {}, registerUser: jest.fn(), updateCurrentUser: jest.fn(), revokeRemoteSession: jest.fn().mockResolvedValue(undefined), setApiAccessToken: jest.fn() }));
 jest.mock("react", () => ({ ...jest.requireActual("react"), useSyncExternalStore: jest.fn((_subscribe, snapshot) => snapshot()) }));
 const user: UserProfile = { id: "user-1", fullName: "Marina", email: "marina@example.test", city: "São Paulo", bio: "Cinema", interests: ["Cinema"], plan: "starter", maxEventCapacity: 10 };
 const input = { fullName: "Marina Silva", city: "Santos", bio: "Praia", interests: ["Corrida"] };

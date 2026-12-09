@@ -1,15 +1,19 @@
 import { useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
-import { saveProfile } from "../data/authStore";
+import { refreshCurrentUser, saveProfile } from "../data/authStore";
 import { interestsCatalog } from "../data/interestsCatalog";
-import { type UserProfile } from "../services/friendZoneApi";
-import { friendsZoneTheme } from "../theme";
+import { mediaUrl, uploadProfilePhoto, type UserProfile } from "../services/friendZoneApi";
+import { friendsZoneTheme, useThemeSettings } from "../theme";
 
 type Props = { user: UserProfile; onClose: () => void; onSaved: () => void };
 
 export default function ProfileEditor({ user, onClose, onSaved }: Props) {
+  useThemeSettings();
+  const styles = createStyles();
+  const [photo, setPhoto] = useState<{ uri: string; mimeType?: string | null } | null>(null);
   const [fullName, setFullName] = useState(user.fullName);
   const [city, setCity] = useState(user.city);
   const [bio, setBio] = useState(user.bio);
@@ -18,7 +22,7 @@ export default function ProfileEditor({ user, onClose, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
   const saving = useRef(false);
   const options = Array.from(new Set([...interestsCatalog, ...user.interests]));
-  const hasChanges = fullName.trim() !== user.fullName || city.trim() !== user.city || bio.trim() !== user.bio ||
+  const hasChanges = !!photo || fullName.trim() !== user.fullName || city.trim() !== user.city || bio.trim() !== user.bio ||
     interests.length !== user.interests.length || interests.some((interest) => !user.interests.includes(interest));
 
   async function handleSave() {
@@ -31,7 +35,8 @@ export default function ProfileEditor({ user, onClose, onSaved }: Props) {
     setIsSaving(true);
     setError(null);
     try {
-      await saveProfile({ fullName: fullName.trim(), city: city.trim(), bio: bio.trim(), interests });
+      if (photo) { await uploadProfilePhoto(photo.uri, photo.mimeType); await refreshCurrentUser(); setPhoto(null); }
+      if (fullName.trim() !== user.fullName || city.trim() !== user.city || bio.trim() !== user.bio || interests.length !== user.interests.length || interests.some((interest) => !user.interests.includes(interest))) await saveProfile({ fullName: fullName.trim(), city: city.trim(), bio: bio.trim(), interests });
       onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar. Tente novamente.");
@@ -39,6 +44,11 @@ export default function ProfileEditor({ user, onClose, onSaved }: Props) {
       saving.current = false;
       setIsSaving(false);
     }
+  }
+
+  async function pickPhoto() {
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.8 });
+    if (!result.canceled && result.assets[0]) setPhoto({ uri: result.assets[0].uri, mimeType: result.assets[0].mimeType });
   }
 
   function close() {
@@ -56,6 +66,10 @@ export default function ProfileEditor({ user, onClose, onSaved }: Props) {
             <Text style={styles.title}>Editar perfil</Text>
           </View>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+            <View style={styles.photoRow}>
+              {photo || user.profilePhotoId ? <Image source={{ uri: photo?.uri || mediaUrl(user.profilePhotoId!) }} style={styles.profilePhoto} /> : <View style={[styles.profilePhoto, styles.photoPlaceholder]}><Ionicons name="person" size={28} color={friendsZoneTheme.colors.secondary} /></View>}
+              <Pressable accessibilityRole="button" accessibilityLabel="Escolher foto de perfil" onPress={() => void pickPhoto()} disabled={isSaving}><Text style={styles.photoLink}>Escolher foto de perfil</Text><Text style={styles.hint}>JPEG ou PNG, até 3 MB</Text></Pressable>
+            </View>
             <Text style={styles.intro}>Conte um pouco sobre você e o que gosta de fazer.</Text>
             <View style={styles.field}>
               <Text style={styles.label}>Nome *</Text>
@@ -89,7 +103,7 @@ export default function ProfileEditor({ user, onClose, onSaved }: Props) {
             </View>
             {error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
             <Pressable accessibilityRole="button" accessibilityLabel="Salvar alterações" accessibilityState={{ disabled: isSaving || !hasChanges, busy: isSaving }} disabled={isSaving || !hasChanges} onPress={() => void handleSave()} style={[styles.save, (isSaving || !hasChanges) && styles.disabled]}>
-              {isSaving && <ActivityIndicator color={friendsZoneTheme.colors.white} />}
+              {isSaving && <ActivityIndicator color={friendsZoneTheme.colors.onAction} />}
               <Text style={styles.saveText}>{isSaving ? "Salvando…" : "Salvar alterações"}</Text>
             </Pressable>
           </ScrollView>
@@ -99,13 +113,18 @@ export default function ProfileEditor({ user, onClose, onSaved }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles() {
+  return StyleSheet.create({
   screen: { flex: 1, backgroundColor: friendsZoneTheme.colors.background },
   header: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 20, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: friendsZoneTheme.colors.border },
   cancel: { minHeight: 48, justifyContent: "center" },
   cancelText: { color: friendsZoneTheme.colors.secondary, fontSize: 15, fontWeight: "600" },
   title: { color: friendsZoneTheme.colors.text, fontSize: 20, fontWeight: "700", flex: 1 },
   content: { padding: 20, paddingBottom: 32, gap: 22 },
+  photoRow: { flexDirection: "row", alignItems: "center", gap: 16 },
+  profilePhoto: { width: 72, height: 72, borderRadius: 36 },
+  photoPlaceholder: { backgroundColor: friendsZoneTheme.colors.secondarySoft, alignItems: "center", justifyContent: "center" },
+  photoLink: { fontWeight: "700", color: friendsZoneTheme.colors.secondary, fontSize: 14, marginBottom: 4 },
   intro: { color: friendsZoneTheme.colors.textMuted, lineHeight: 22 },
   field: { gap: 8 },
   label: { color: friendsZoneTheme.colors.text, fontWeight: "700", fontSize: 15 },
@@ -119,7 +138,8 @@ const styles = StyleSheet.create({
   chipText: { color: friendsZoneTheme.colors.text, fontSize: 14 },
   selectedText: { color: friendsZoneTheme.colors.secondary, fontWeight: "700" },
   error: { color: friendsZoneTheme.colors.danger, lineHeight: 22 },
-  save: { minHeight: 52, borderRadius: 14, backgroundColor: friendsZoneTheme.colors.secondary, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, padding: 14 },
-  saveText: { color: friendsZoneTheme.colors.white, fontSize: 16, fontWeight: "700" },
+  save: { minHeight: 52, borderRadius: 14, backgroundColor: friendsZoneTheme.colors.action, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, padding: 14 },
+  saveText: { color: friendsZoneTheme.colors.onAction, fontSize: 16, fontWeight: "700" },
   disabled: { opacity: 0.5 },
 });
+}

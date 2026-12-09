@@ -6,7 +6,7 @@ jest.mock("expo-secure-store", () => ({ getItemAsync: jest.fn(), setItemAsync: j
 jest.mock("../app/data/encontrosStore", () => ({ resetEncontrosState: jest.fn() }));
 jest.mock("../app/services/friendZoneApi", () => ({
   ApiError: class extends Error { status: number; constructor(message: string, code: number) { super(message); this.status = code; } },
-  fetchCurrentUser: jest.fn(), setApiAccessToken: jest.fn(),
+  fetchCurrentUser: jest.fn(), revokeRemoteSession: jest.fn().mockResolvedValue(undefined), setApiAccessToken: jest.fn(),
 }));
 jest.mock("react", () => ({ useSyncExternalStore: jest.fn((_subscribe, snapshot) => snapshot()) }));
 

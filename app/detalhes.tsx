@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, Animated, Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Alert, Animated, Dimensions, Image, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,7 +13,9 @@ import { cancelEncontro, joinEncontro, leaveEncontro, loadEncontroById, useEncon
 import { type EncontroTipo } from "./data/mockEncontros";
 import AvaliacaoInfo, { getMedalhaAvaliacao } from "./components/AvaliacaoInfo";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
-import { friendsZoneTheme } from "./theme";
+import { friendsZoneTheme, useThemeSettings } from "./theme";
+import { fetchEventPhotos } from "./services/friendZoneApi";
+import { googleMapsDirectionsUrl } from "../src/utils/directions";
 
 const tipoLabel: Record<EncontroTipo, string> = {
   esporte: "Esporte",
@@ -32,6 +34,8 @@ const fallbackImageByTipo: Record<EncontroTipo, string> = {
 };
 
 export default function Detalhes() {
+  useThemeSettings();
+  const styles = createStyles();
   const heroAnimation = useEntranceAnimation({ delay: 40, distance: 18, scaleFrom: 0.995 });
   const infoAnimation = useEntranceAnimation({ delay: 120, distance: 24, scaleFrom: 0.99 });
   const contentAnimation = useEntranceAnimation({ delay: 200, distance: 28, scaleFrom: 0.99 });
@@ -44,6 +48,8 @@ export default function Detalhes() {
   const params = useLocalSearchParams<{ id?: string; nome?: string; tipo?: string; descricao?: string }>();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [photos, setPhotos] = useState<string[]>([]);
+  useEffect(() => { let active = true; setPhotos([]); if (params.id) void fetchEventPhotos(params.id).then((items) => { if (active) setPhotos(items); }).catch(() => {}); return () => { active = false; }; }, [params.id]);
 
   const encontro = encontros.find((item) => item.id === params.id);
 
@@ -70,7 +76,7 @@ export default function Detalhes() {
             <SkeletonBlock style={[styles.loadingTextLine, styles.loadingTextLineShort]} />
           </View>
         </Animated.View>
-        <ActivityIndicator size="small" color="#0066FF" />
+        <ActivityIndicator size="small" color={friendsZoneTheme.colors.secondary} />
         <Text style={styles.loadingText}>Carregando encontro...</Text>
       </View>
     );
@@ -92,6 +98,20 @@ export default function Detalhes() {
   const unavailable = encontro.state === "cancelled" || encontro.state === "started" || (encontro.startsAtUtc ? Date.parse(encontro.startsAtUtc) <= Date.now() : false);
   const imageSource = encontro.imagemUrl || fallbackImageByTipo[encontro.tipo];
   const medalha = getMedalhaAvaliacao(encontro.nota, encontro.totalAvaliacoes);
+
+  async function openDirections() {
+    if (!encontro) return;
+    const url = googleMapsDirectionsUrl(encontro.latitude, encontro.longitude);
+    if (!url) {
+      Alert.alert("Local indisponível", "Não foi possível identificar o ponto deste encontro no mapa.");
+      return;
+    }
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert("Não foi possível abrir o Google Maps", "Tente novamente ou verifique se há um navegador disponível no aparelho.");
+    }
+  }
 
   async function handleJoinToggle() {
     if (!params.id || !encontro) {
@@ -140,7 +160,7 @@ export default function Detalhes() {
       {editing && encontro.isOwner ? <EventEditor event={encontro} onClose={() => { setEditing(false); void loadEncontroById(encontro.id); }} onSaved={() => setEditing(false)} /> : null}
       <ScrollView showsVerticalScrollIndicator={false}>
         <Animated.View style={[styles.heroContainer, heroAnimation]}>
-          <Image source={{ uri: imageSource }} style={styles.heroImage} />
+          {photos.length ? <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={photos.length > 1}>{photos.map((photo) => <Image key={photo} source={{ uri: photo }} style={styles.heroImage} />)}</ScrollView> : <Image source={{ uri: imageSource }} style={styles.heroImage} />}
 </Animated.View>
 
         <View style={styles.content}>
@@ -177,15 +197,20 @@ export default function Detalhes() {
 
           <Animated.View style={[styles.infoCard, contentAnimation]}>
             <View style={styles.infoRow}>
-              <Ionicons name="calendar-outline" size={16} color="#475569" />
+              <Ionicons name="calendar-outline" size={16} color={friendsZoneTheme.colors.textMuted} />
               <Text style={styles.infoText}>{`${encontro.data} às ${encontro.hora} (${encontro.timeZoneId ?? "horário do local"})`}</Text>
             </View>
             <View style={styles.infoRow}>
-              <Ionicons name="location-outline" size={16} color="#475569" />
+              <Ionicons name="location-outline" size={16} color={friendsZoneTheme.colors.textMuted} />
               <Text style={styles.infoText}>{`${encontro.bairro} - ${encontro.endereco}`}</Text>
             </View>
+            <ScalePressable accessibilityRole="button" accessibilityLabel="Como chegar pelo Google Maps" style={styles.directionsButton} onPress={() => void openDirections()}>
+              <Ionicons name="navigate-outline" size={18} color={friendsZoneTheme.colors.secondary} />
+              <Text style={styles.directionsText}>Como chegar</Text>
+              <Ionicons name="open-outline" size={16} color={friendsZoneTheme.colors.secondary} />
+            </ScalePressable>
             <View style={styles.infoRow}>
-              <Ionicons name="people-outline" size={16} color="#475569" />
+              <Ionicons name="people-outline" size={16} color={friendsZoneTheme.colors.textMuted} />
               <Text style={styles.infoText}>{`${encontro.participantes}/${encontro.capacidade} participantes`}</Text>
             </View>
             <EventParticipants eventId={encontro.id} canView={Boolean(encontro.isJoined || encontro.isOwner)} count={encontro.participantes} />
@@ -262,7 +287,8 @@ export default function Detalhes() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles() {
+  return StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: friendsZoneTheme.colors.background,
@@ -271,7 +297,7 @@ const styles = StyleSheet.create({
     position: "relative",
   },
   heroImage: {
-    width: "100%",
+    width: Dimensions.get("window").width,
     height: 260,
     backgroundColor: "#E2E8F0",
   },
@@ -384,6 +410,21 @@ const styles = StyleSheet.create({
     color: friendsZoneTheme.colors.text,
     fontSize: 14,
   },
+  directionsButton: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: friendsZoneTheme.colors.secondarySoft,
+  },
+  directionsText: {
+    color: friendsZoneTheme.colors.secondary,
+    fontSize: 14,
+    fontWeight: "700",
+  },
   warningText: {
     color: "#B42318",
     fontWeight: "600",
@@ -412,7 +453,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     backgroundColor: friendsZoneTheme.colors.secondarySoft,
     borderWidth: 1,
-    borderColor: "#F7B3A9",
+    borderColor: friendsZoneTheme.colors.border,
   },
   tagText: {
     fontSize: 12,
@@ -434,12 +475,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   joinButton: {
-    backgroundColor: friendsZoneTheme.colors.secondary,
+    backgroundColor: friendsZoneTheme.colors.action,
   },
   leaveButton: {
     backgroundColor: friendsZoneTheme.colors.secondarySoft,
     borderWidth: 1,
-    borderColor: "#F7B3A9",
+    borderColor: friendsZoneTheme.colors.border,
   },
   ownerButton: {
     backgroundColor: friendsZoneTheme.colors.primarySoft,
@@ -448,7 +489,7 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   ctaButtonText: {
-    color: "#FFFFFF",
+    color: friendsZoneTheme.colors.onAction,
     fontWeight: "800",
     fontSize: 15,
   },
@@ -543,7 +584,7 @@ const styles = StyleSheet.create({
   },
   backButton: {
     marginTop: 6,
-    backgroundColor: friendsZoneTheme.colors.secondary,
+    backgroundColor: friendsZoneTheme.colors.action,
     borderRadius: 10,
     minHeight: 40,
     paddingHorizontal: 14,
@@ -551,7 +592,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   backButtonText: {
-    color: "#fff",
+    color: friendsZoneTheme.colors.onAction,
     fontWeight: "700",
   },
 });
+}

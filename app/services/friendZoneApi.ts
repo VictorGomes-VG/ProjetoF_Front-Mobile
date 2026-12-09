@@ -43,6 +43,7 @@ type EventListResponse = {
 };
 
 type UserProfileApiResponse = {
+  profilePhotoId?: string | null;
   id: string;
   fullName: string;
   email: string;
@@ -69,6 +70,7 @@ type ApiRequestInit = RequestInit & {
 };
 
 export type UserProfile = {
+  profilePhotoId?: string | null;
   id: string;
   fullName: string;
   email: string;
@@ -93,9 +95,17 @@ export async function requestParticipation(eventId: string) { return requestJson
 export async function getParticipationRequests(eventId: string) { return requestJson<ParticipationRequest[]>(`/api/events/${eventId}/requests`, { auth: true }); }
 export async function decideParticipation(eventId: string, userId: string, approved: boolean) { return requestJson<void>(`/api/events/${eventId}/requests/${userId}/decision`, { auth: true, method: "POST", body: JSON.stringify({ approved }) }); }
 
-export type EventParticipant = { id: string; fullName: string; photoUrl?: string | null };
+export type EventParticipant = { id: string; fullName: string; profilePhotoId?: string | null; photoUrl?: string | null };
 export async function fetchEventParticipants(eventId: string) {
-  return requestJson<EventParticipant[]>(`/api/events/${encodeURIComponent(eventId)}/participants`, { auth: true });
+  const items = await requestJson<EventParticipant[]>(`/api/events/${encodeURIComponent(eventId)}/participants`, { auth: true });
+  return items.map((item) => ({ ...item, photoUrl: item.profilePhotoId ? mediaUrl(item.profilePhotoId) : null }));
+}
+
+export async function registerPushDevice(token: string, sessionToken: string) {
+  await requestJson<void>("/api/push/devices", { method: "POST", headers: { Authorization: `Bearer ${sessionToken}` }, body: JSON.stringify({ token }) });
+}
+export async function revokeRemoteSession(sessionToken: string) {
+  await requestJson<void>("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${sessionToken}` } });
 }
 
 export type UserNotice = { id: string; eventId: string; message: string; createdAtUtc: string; readAtUtc: string | null };
@@ -145,6 +155,38 @@ function resolveBaseUrl() {
   }
 
   return `http://localhost:${API_PORT}`;
+}
+
+export function mediaUrl(id: string) { return `${resolveBaseUrl()}/api/media/${encodeURIComponent(id)}`; }
+
+export type SelectedPhoto = { uri: string; mimeType?: string | null };
+export async function fetchEventPhotos(eventId: string) {
+  const ids = await requestJson<string[]>(`/api/events/${encodeURIComponent(eventId)}/photos`, { auth: true });
+  return ids.map(mediaUrl);
+}
+export async function uploadEventPhotos(eventId: string, photos: SelectedPhoto[]) {
+  if (!accessToken) throw new Error("Entre na sua conta para enviar fotos.");
+  const form = new FormData();
+  photos.forEach((photo, index) => form.append("files", { uri: photo.uri, name: `foto-${index}.${photo.mimeType === "image/png" ? "png" : "jpg"}`, type: photo.mimeType || "image/jpeg" } as unknown as Blob));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60000);
+  try {
+    const response = await fetch(`${resolveBaseUrl()}/api/events/${encodeURIComponent(eventId)}/photos`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Idempotency-Key": eventId }, body: form, signal: controller.signal });
+    if (!response.ok) { const body = await response.json().catch(() => null); throw new ApiError(getErrorMessage(body, "Não foi possível enviar as fotos."), response.status); }
+  } finally { clearTimeout(timer); }
+}
+
+export async function uploadProfilePhoto(uri: string, mimeType?: string | null) {
+  if (!accessToken) throw new Error("Entre na sua conta para atualizar a foto.");
+  const form = new FormData();
+  form.append("file", { uri, name: mimeType === "image/png" ? "perfil.png" : "perfil.jpg", type: mimeType || "image/jpeg" } as unknown as Blob);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(`${resolveBaseUrl()}/api/media/profile-photo`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body: form, signal: controller.signal });
+    if (!response.ok) { const body = await response.json().catch(() => null); throw new ApiError(getErrorMessage(body, "Não foi possível salvar a foto."), response.status); }
+    return await response.json() as { id: string };
+  } finally { clearTimeout(timeout); }
 }
 
 function normalizeEncontro(item: EventApiResponse): Encontro {
@@ -209,6 +251,7 @@ function toEventPayload(input: NovoEncontroInput) {
 function normalizeUser(item: UserProfileApiResponse): UserProfile {
   return {
     id: item.id,
+    profilePhotoId: item.profilePhotoId,
     fullName: item.fullName,
     email: item.email,
     city: item.city,

@@ -9,7 +9,8 @@ import DiscoveryControls from "../components/DiscoveryControls";
 import { useDiscoveryFilter } from "../data/discoveryFilters";
 import { type Encontro, type EncontroPreco, type EncontroTipo } from "../data/mockEncontros";
 import { useUserLocation } from "../hooks/useUserLocation";
-import { friendsZoneTheme } from "../theme";
+import { fetchEventPhotos } from "../services/friendZoneApi";
+import { friendsZoneTheme, useThemeSettings } from "../theme";
 
 type TipoFiltro = "todos" | EncontroTipo;
 type PrecoFiltro = "todos" | EncontroPreco;
@@ -81,6 +82,8 @@ function distanceInKm(
 }
 
 export default function Buscar() {
+  useThemeSettings();
+  const styles = createStyles();
   const { items: encontros, city: discoveryCity } = useDiscovery();
   const map = useRef<MapView>(null);
   const fittedCity = useRef<string | null>(null);
@@ -106,8 +109,14 @@ export default function Buscar() {
   const [selecionado, setSelecionado] = useState<Encontro | null>(null);
   const [painelExpandido, setPainelExpandido] = useState(false);
   const [fotosComErro, setFotosComErro] = useState<string[]>([]);
+  const [fotosCompartilhadas, setFotosCompartilhadas] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true; setFotosCompartilhadas([]); setFotosComErro([]);
+    if (selecionado?.id) void fetchEventPhotos(selecionado.id).then((photos) => { if (active) setFotosCompartilhadas(photos); }).catch(() => {});
+    return () => { active = false; };
+  }, [selecionado?.id]);
   const { height: alturaTela, width: larguraTela } = useWindowDimensions();
-  const fotosEncontro = selecionado ? Array.from(new Set([...(selecionado.imagensUrls || []), ...(selecionado.imagemUrl ? [selecionado.imagemUrl] : [])])).filter((url) => url.trim() && !fotosComErro.includes(url)) : [];
+  const fotosEncontro = selecionado ? Array.from(new Set([...fotosCompartilhadas, ...(selecionado.imagensUrls || []), ...(selecionado.imagemUrl?.startsWith("http") ? [selecionado.imagemUrl] : [])])).filter((url) => url.trim() && !fotosComErro.includes(url)) : [];
   const gestoPainel = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponderCapture: (_, gesture) => Math.abs(gesture.dy) > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
@@ -496,23 +505,24 @@ export default function Buscar() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles() {
+  return StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: friendsZoneTheme.colors.background,
   },
   mapTop: { marginTop: 8, gap: 10 },
-  mapSearchBar: { marginHorizontal: 16, height: 56, borderRadius: 28, backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", paddingHorizontal: 4, ...friendsZoneTheme.shadows.card },
+  mapSearchBar: { marginHorizontal: 16, height: 56, borderRadius: 28, backgroundColor: friendsZoneTheme.colors.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 4, ...friendsZoneTheme.shadows.card },
   searchIconButton: { width: 46, height: 48, alignItems: "center", justifyContent: "center" },
   mapSearchPrompt: { flex: 1, justifyContent: "center", height: "100%" },
-  mapSearchPlaceholder: { color: "#667085", fontSize: 15 },
+  mapSearchPlaceholder: { color: friendsZoneTheme.colors.textMuted, fontSize: 15 },
   mapSearchInput: { flex: 1, height: "100%", fontSize: 15, color: friendsZoneTheme.colors.text },
-  discoveryPanel: { marginHorizontal: 16, padding: 12, borderRadius: 18, backgroundColor: "#FFFFFF", ...friendsZoneTheme.shadows.card },
+  discoveryPanel: { marginHorizontal: 16, padding: 12, borderRadius: 18, backgroundColor: friendsZoneTheme.colors.surface, ...friendsZoneTheme.shadows.card },
   quickFilters: { paddingHorizontal: 16, gap: 8, paddingBottom: 4 },
-  quickChip: { backgroundColor: "#FFFFFF", paddingHorizontal: 17, height: 40, borderRadius: 22, justifyContent: "center", ...friendsZoneTheme.shadows.card },
-  quickChipActive: { backgroundColor: friendsZoneTheme.colors.secondary },
+  quickChip: { backgroundColor: friendsZoneTheme.colors.surface, paddingHorizontal: 17, height: 40, borderRadius: 22, justifyContent: "center", ...friendsZoneTheme.shadows.card },
+  quickChipActive: { backgroundColor: friendsZoneTheme.colors.action },
   quickChipText: { fontSize: 13, fontWeight: "600", color: friendsZoneTheme.colors.text },
-  quickChipTextActive: { color: "#FFFFFF" },
+  quickChipTextActive: { color: friendsZoneTheme.colors.onAction },
   mapActions: { position: "absolute", right: 16, bottom: 255, gap: 10, alignItems: "center" },
   mapAction: { width: 48, height: 48, borderRadius: 16, backgroundColor: friendsZoneTheme.colors.surface, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: friendsZoneTheme.colors.border, ...friendsZoneTheme.shadows.card },
   mapSheet: { position: "absolute", bottom: 86, left: 12, right: 12, borderRadius: 25, paddingHorizontal: 19, paddingBottom: 16, paddingTop: 9, backgroundColor: friendsZoneTheme.colors.surface, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, ...friendsZoneTheme.shadows.card },
@@ -570,7 +580,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 14,
     marginTop: 6,
     borderRadius: 20,
-    backgroundColor: "rgba(255,248,242,0.96)",
+    backgroundColor: friendsZoneTheme.colors.surface,
     padding: 14,
     gap: 10,
     borderWidth: 1,
@@ -850,9 +860,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    borderColor: "#1E293B",
+    borderColor: friendsZoneTheme.colors.primary,
     elevation: 2,
-    shadowColor: "#0F172A",
+    shadowColor: friendsZoneTheme.shadows.card.shadowColor,
     shadowOpacity: 0.12,
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 1 },
@@ -954,3 +964,4 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 });
+}

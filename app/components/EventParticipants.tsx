@@ -3,9 +3,10 @@ import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Tex
 import { Ionicons } from "@expo/vector-icons";
 import { fetchEventParticipants, type EventParticipant } from "../services/friendZoneApi";
 import { getProfileInitials } from "../utils/profile";
-import { friendsZoneTheme as theme } from "../theme";
+import { friendsZoneTheme as theme, useThemeSettings } from "../theme";
 
 function Avatar({ participant, size = 38 }: { participant: EventParticipant; size?: number }) {
+  const styles = createStyles();
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [participant.photoUrl]);
   return <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}>
@@ -14,6 +15,8 @@ function Avatar({ participant, size = 38 }: { participant: EventParticipant; siz
 }
 
 export default function EventParticipants({ eventId, canView, count }: { eventId: string; canView: boolean; count: number }) {
+  useThemeSettings();
+  const styles = createStyles();
   const [participants, setParticipants] = useState<EventParticipant[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +46,8 @@ export default function EventParticipants({ eventId, canView, count }: { eventId
     </Modal>
   </>;
 }
-const styles = StyleSheet.create({
+function createStyles() {
+  return StyleSheet.create({
   hint: { color: theme.colors.textMuted, fontSize: 12, marginLeft: 24, lineHeight: 18 },
   preview: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: 22, minHeight: 44 },
   stack: { flexDirection: "row", paddingLeft: 2 }, stacked: { borderRadius: 24, borderWidth: 2, borderColor: theme.colors.surface },
@@ -55,3 +59,4 @@ const styles = StyleSheet.create({
   close: { width: 44, height: 44, borderRadius: 22, backgroundColor: theme.colors.surfaceAlt, alignItems: "center", justifyContent: "center" },
   list: { flexGrow: 0 }, listContent: { paddingBottom: 10 }, row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }, name: { flex: 1, fontSize: 15, color: theme.colors.text, fontWeight: "700" }, feedback: { paddingVertical: 20, gap: 12, alignItems: "center" },
 });
+}

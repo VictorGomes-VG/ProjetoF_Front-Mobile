@@ -6,11 +6,12 @@ import { Redirect, router } from "expo-router";
 import { login, register, useAuthSession } from "./data/authStore";
 import { hydrateEncontros, resetEncontrosState } from "./data/encontrosStore";
 import { interestsCatalog } from "./data/interestsCatalog";
-import { friendsZoneTheme } from "./theme";
-
-const colors = friendsZoneTheme.colors;
+import { friendsZoneTheme, useThemeSettings } from "./theme";
 
 export default function Login() {
+  useThemeSettings();
+  const styles = createStyles();
+  const colors = friendsZoneTheme.colors;
   const session = useAuthSession();
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -89,7 +90,7 @@ export default function Login() {
           </View>
           {validationError ? <Text accessibilityRole="alert" style={styles.error}>{validationError}</Text> : null}
           {session.error ? <Text accessibilityRole="alert" style={styles.error}>{session.error}</Text> : null}
-          <Pressable accessibilityRole="button" disabled={session.isLoading} onPress={() => void handleSubmit()} style={[styles.primaryButton, session.isLoading && styles.disabled]}>{session.isLoading ? <ActivityIndicator color="#FFFFFF" /> : <><Text style={styles.primaryText}>{isRegisterMode ? "Criar minha conta" : "Entrar na minha conta"}</Text><Ionicons name="arrow-forward" size={19} color="#FFFFFF" /></>}</Pressable>
+          <Pressable accessibilityRole="button" disabled={session.isLoading} onPress={() => void handleSubmit()} style={[styles.primaryButton, session.isLoading && styles.disabled]}>{session.isLoading ? <ActivityIndicator color={colors.onAction} /> : <><Text style={styles.primaryText}>{isRegisterMode ? "Criar minha conta" : "Entrar na minha conta"}</Text><Ionicons name="arrow-forward" size={19} color={colors.onAction} /></>}</Pressable>
           {!isRegisterMode ? <Pressable accessibilityRole="button" onPress={() => router.push("./recuperar-senha")} style={styles.forgotButton}><Text style={styles.forgotText}>Esqueci minha senha</Text></Pressable> : null}
         </View>
         <Text style={styles.footer}>Mais encontros. Novas histórias. Do seu jeito.</Text>
@@ -98,7 +99,9 @@ export default function Login() {
   </SafeAreaView>;
 }
 
-const styles = StyleSheet.create({
+function createStyles() {
+  const colors = friendsZoneTheme.colors;
+  return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
   page: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 36, gap: 24, maxWidth: 520, width: "100%", alignSelf: "center" },
@@ -134,14 +137,15 @@ const styles = StyleSheet.create({
   eyeButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   interestsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 3 },
   chip: { minHeight: 38, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt, paddingHorizontal: 13, justifyContent: "center" },
-  chipActive: { backgroundColor: colors.secondary, borderColor: colors.secondary },
+  chipActive: { backgroundColor: colors.action, borderColor: colors.action },
   chipText: { color: colors.text, fontSize: 12, fontWeight: "600" },
-  chipTextActive: { color: "#FFFFFF" },
+  chipTextActive: { color: colors.onAction },
   error: { color: colors.danger, fontSize: 13, lineHeight: 19, fontWeight: "600" },
-  primaryButton: { minHeight: 54, borderRadius: 14, backgroundColor: colors.secondary, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
-  primaryText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
+  primaryButton: { minHeight: 54, borderRadius: 14, backgroundColor: colors.action, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+  primaryText: { color: colors.onAction, fontSize: 15, fontWeight: "800" },
   disabled: { opacity: 0.65 },
   forgotButton: { alignItems: "center", justifyContent: "center", minHeight: 40, marginTop: -8 },
   forgotText: { color: colors.secondary, fontSize: 13, fontWeight: "700" },
   footer: { textAlign: "center", color: colors.textSoft, fontSize: 12, lineHeight: 18 },
 });
+}

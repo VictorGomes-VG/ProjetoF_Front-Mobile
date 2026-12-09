@@ -33,6 +33,7 @@ const AppMap = forwardRef<Handle, MapViewProps>(function AppMap(props, ref) {
       const map = library.map(element.current, { zoomControl: false }).setView([initial.latitude, initial.longitude], zoomFor(initial));
       library.control.zoom({ position: "bottomright" }).addTo(map);
       library.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+      map.on("click", (event) => currentProps.current.onPress?.({ nativeEvent: { coordinate: { latitude: event.latlng.lat, longitude: event.latlng.lng } } } as Parameters<NonNullable<MapViewProps["onPress"]>>[0]));
       map.on("moveend", () => {
         const center = map.getCenter();
         const bounds = map.getBounds();
@@ -72,10 +73,11 @@ export function Marker(props: MarkerProps) {
     const icon = document.createElement("div");
     icon.textContent = emoji;
     Object.assign(icon.style, { width: "42px", height: "42px", borderRadius: "50%", background: "white", border: "2px solid #0F274D", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "26px", boxShadow: "0 3px 10px #0003" });
-    const marker = context.library.marker([props.coordinate.latitude, props.coordinate.longitude], { title: props.title ?? emoji, icon: context.library.divIcon({ html: icon, className: "friendzone-pin", iconSize: [46, 46], iconAnchor: [23, 23] }) }).addTo(context.map);
+    const marker = context.library.marker([props.coordinate.latitude, props.coordinate.longitude], { title: props.title ?? emoji, draggable: props.draggable, icon: context.library.divIcon({ html: icon, className: "friendzone-pin", iconSize: [46, 46], iconAnchor: [23, 23] }) }).addTo(context.map);
     marker.on("click", () => currentProps.current.onPress?.({ nativeEvent: { coordinate: currentProps.current.coordinate } } as Parameters<NonNullable<MarkerProps["onPress"]>>[0]));
+    marker.on("dragend", () => { const point = marker.getLatLng(); currentProps.current.onDragEnd?.({ nativeEvent: { coordinate: { latitude: point.lat, longitude: point.lng } } } as Parameters<NonNullable<MarkerProps["onDragEnd"]>>[0]); });
     return () => { marker.remove(); };
-  }, [context, props.coordinate.latitude, props.coordinate.longitude, props.title, emoji]);
+  }, [context, props.coordinate.latitude, props.coordinate.longitude, props.title, props.draggable, emoji]);
   return null;
 }
 

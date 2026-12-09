@@ -8,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,16 +20,17 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
-import MapView from "../src/components/AppMap";
+import MapView, { Marker } from "../src/components/AppMap";
 import { useAuthSession } from "./data/authStore";
 import ScalePressable from "./components/ScalePressable";
 import EventEmojiPicker from "./components/EventEmojiPicker";
 import { isSingleEventEmoji } from "./utils/eventEmoji";
 import { addEncontro } from "./data/encontrosStore";
+import { uploadEventPhotos, type SelectedPhoto } from "./services/friendZoneApi";
 import { useUserLocation } from "./hooks/useUserLocation";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
 import { type EncontroPreco, type EncontroTipo } from "./data/mockEncontros";
-import { friendsZoneTheme } from "./theme";
+import { friendsZoneTheme, useThemeSettings } from "./theme";
 import { eventTimeZones, eventWallTimeToDate } from "./utils/eventTimeZones";
 
 const tipos: EncontroTipo[] = ["esporte", "networking", "games", "musica", "cafe"];
@@ -92,12 +94,6 @@ type SearchPlaceResult = {
 
 const REVERSE_GEOCODE_TIMEOUT_MS = 8000;
 
-function randomCoordinate() {
-  const latOffset = (Math.random() - 0.5) * 0.08;
-  const lngOffset = (Math.random() - 0.5) * 0.08;
-  return { latitude: DEFAULT_COORDINATE.latitude + latOffset, longitude: DEFAULT_COORDINATE.longitude + lngOffset };
-}
-
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, timeoutMessage: string) {
   return new Promise<T>((resolve, reject) => {
     const timeoutId = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
@@ -156,14 +152,6 @@ function buildValidationErrors(input: {
 
   if (!input.cidade.trim()) {
     errors.cidade = "Informe a cidade.";
-  }
-
-  if (!input.bairro.trim()) {
-    errors.bairro = "Informe o bairro para facilitar a descoberta.";
-  }
-
-  if (!input.endereco.trim()) {
-    errors.endereco = "Escolha ou digite um endereco valido.";
   }
 
   if (!input.selectedCoordinate) {
@@ -257,9 +245,10 @@ function buildPendingLabels(errors: Partial<Record<FieldKey, string>>) {
   return (Object.keys(errors) as FieldKey[]).map((field) => labels[field]);
 }
 
-const { colors, shadows } = friendsZoneTheme;
-
 export default function CriarEncontro() {
+  useThemeSettings();
+  const styles = createStyles();
+  const { colors } = friendsZoneTheme;
   const session = useAuthSession();
   const heroAnimation = useEntranceAnimation({ delay: 40, distance: 24, scaleFrom: 0.99 });
   const progressAnimation = useEntranceAnimation({ delay: 110, distance: 26, scaleFrom: 0.985 });
@@ -269,6 +258,7 @@ export default function CriarEncontro() {
   const submitAnimation = useEntranceAnimation({ delay: 420, distance: 30, scaleFrom: 0.985 });
   const { location: userLocation, refreshLocation } = useUserLocation();
   const mapRef = useRef<MapView | null>(null);
+  const geocodeVersion = useRef(0);
 
   const [salvando, setSalvando] = useState(false);
   const [mapaAberto, setMapaAberto] = useState(false);
@@ -278,10 +268,11 @@ export default function CriarEncontro() {
   const [localSearchError, setLocalSearchError] = useState<string | null>(null);
   const [titulo, setTitulo] = useState("");
   const [descricao, setDescricao] = useState("");
-  const [cidade, setCidade] = useState("Sao Paulo");
+  const [cidade, setCidade] = useState("");
   const [bairro, setBairro] = useState("");
   const [endereco, setEndereco] = useState("");
-  const [imagemUrl, setImagemUrl] = useState<string | undefined>();
+  const [fotos, setFotos] = useState<SelectedPhoto[]>([]);
+  const [createdEventId, setCreatedEventId] = useState<string | null>(null);
   const [pinEmoji, setPinEmoji] = useState("📍");
   const [dataHora, setDataHora] = useState(buildInitialDate);
   const [timeZoneId, setTimeZoneId] = useState("America/Sao_Paulo");
@@ -313,18 +304,22 @@ export default function CriarEncontro() {
   });
 
   const isFormValid = Object.keys(fieldErrors).length === 0 && capacityValid && isSingleEventEmoji(pinEmoji);
-  const coverPreview = imagemUrl || coverByType[tipo];
+  const coverPreview = fotos[0]?.uri || coverByType[tipo];
   const data = formatDateValue(dataHora);
   const hora = formatTimeValue(dataHora);
   const requiredPendingCount = Object.keys(fieldErrors).length;
-  const totalChecklistItems = 8;
+  const totalChecklistItems = 6;
   const completionRatio = (totalChecklistItems - requiredPendingCount) / totalChecklistItems;
   const completionPercent = Math.round(completionRatio * 100);
   const pendingLabels = buildPendingLabels(fieldErrors).slice(0, 4);
   const progressWidth = `${Math.max(8, completionPercent)}%` as const;
 
   async function applyCoordinateDetails(latitude: number, longitude: number) {
+    const version = ++geocodeVersion.current;
     setResolvendoEndereco(true);
+    setCidade("");
+    setBairro("");
+    setEndereco("");
 
     try {
       const [result] = await withTimeout(
@@ -332,6 +327,7 @@ export default function CriarEncontro() {
         REVERSE_GEOCODE_TIMEOUT_MS,
         "A identificacao do endereco demorou demais."
       );
+      if (version !== geocodeVersion.current) return;
       if (result) {
         const streetParts = [result.street, result.streetNumber].filter(Boolean);
         const formattedAddress = streetParts.join(", ");
@@ -340,39 +336,23 @@ export default function CriarEncontro() {
           setEndereco(formattedAddress);
         }
         if (result.city || result.subregion) {
-          setCidade(result.city || result.subregion || "Sao Paulo");
+          setCidade(result.city || result.subregion || "");
         }
         if (result.district || result.subregion) {
           setBairro(result.district || result.subregion || "");
         }
       }
     } catch {
-      Alert.alert(
-        "Pin salvo",
-        "Nao foi possivel traduzir o pin para endereco automaticamente. Voce ainda pode ajustar os campos manualmente."
-      );
+      if (version === geocodeVersion.current) Alert.alert("Local marcado", "Não conseguimos identificar o endereço. Confira a cidade e, se quiser, adicione um ponto de referência.");
     } finally {
-      setResolvendoEndereco(false);
+      if (version === geocodeVersion.current) setResolvendoEndereco(false);
     }
   }
 
   async function pickImageFromGallery() {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert("Permissao necessaria", "Permita o acesso a galeria para escolher uma imagem do encontro.");
-      return;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsEditing: true,
-      aspect: [16, 9],
-      quality: 0.8,
-    });
-
-    if (!result.canceled && result.assets[0]?.uri) {
-      setImagemUrl(result.assets[0].uri);
-    }
+    if (createdEventId) return;
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: 5, quality: 0.8 });
+    if (!result.canceled) setFotos(result.assets.slice(0, 5).map((asset) => ({ uri: asset.uri, mimeType: asset.mimeType })));
   }
 
   function openPicker(mode: "date" | "time") {
@@ -502,8 +482,11 @@ export default function CriarEncontro() {
   }
 
   async function pickCurrentLocation() {
-    await refreshLocation();
-    const current = userLocation ?? selectedCoordinate ?? DEFAULT_COORDINATE;
+    const current = await refreshLocation();
+    if (!current) {
+      Alert.alert("Localização indisponível", "Não foi possível obter sua localização. Você pode escolher o ponto diretamente no mapa.");
+      return;
+    }
     setDraftCoordinate(current);
     mapRef.current?.animateToRegion(buildMapRegion(current.latitude, current.longitude));
   }
@@ -522,7 +505,7 @@ export default function CriarEncontro() {
 
     setDraftCoordinate(nextCoordinate);
     setDraftAddress([preview.title, preview.subtitle].filter(Boolean).join("\n"));
-    setDraftSearchQuery(result.display_name);
+    setDraftSearchQuery("");
     setSearchResults([]);
     setLocalSearchError(null);
     mapRef.current?.animateToRegion(buildMapRegion(latitude, longitude, 0.008));
@@ -539,16 +522,16 @@ export default function CriarEncontro() {
   async function salvarEncontro() {
     setSubmitAttempted(true);
 
-    if (!isFormValid) {
+    if (!isFormValid || resolvendoEndereco) {
       Alert.alert("Falta ajustar alguns pontos", "Revise os campos destacados antes de publicar o encontro.");
       return;
     }
 
-    const coord = selectedCoordinate ?? userLocation ?? randomCoordinate();
+    const coord = selectedCoordinate!;
 
     try {
       setSalvando(true);
-      await addEncontro({
+      const novo = createdEventId ? null : await addEncontro({
         titulo: titulo.trim(),
         descricao: descricao.trim(),
         tipo,
@@ -561,23 +544,28 @@ export default function CriarEncontro() {
         timeZoneId,
         anfitriao: session.user?.fullName ?? "Voce",
         cidade: cidade.trim(),
-        bairro: bairro.trim(),
-        endereco: endereco.trim(),
-        imagemUrl,
+        bairro: bairro.trim() || "Não informado",
+        endereco: endereco.trim() || "Local marcado no mapa",
         participantes: 1,
         capacidade: capacity,
         latitude: coord.latitude,
         longitude: coord.longitude,
       });
 
+      const eventId = createdEventId ?? novo!.id;
+      setCreatedEventId(eventId);
+      if (fotos.length) {
+        try { await uploadEventPhotos(eventId, fotos); }
+        catch { Alert.alert("Encontro criado", "Não foi possível enviar as fotos. Toque em publicar para tentar novamente."); return; }
+      }
       Alert.alert("Encontro criado", "Seu encontro foi publicado com sucesso.", [
         {
           text: "OK",
           onPress: () => router.replace("/tabs/locais"),
         },
       ]);
-    } catch {
-      Alert.alert("Falha ao criar", "Nao foi possivel publicar o encontro.");
+    } catch (error) {
+      Alert.alert(createdEventId ? "Encontro criado" : "Falha ao publicar", createdEventId ? "O encontro foi criado, mas as fotos não foram enviadas. Toque em publicar para tentar novamente." : error instanceof Error ? error.message : "Não foi possível publicar o encontro.");
     } finally {
       setSalvando(false);
     }
@@ -617,6 +605,7 @@ export default function CriarEncontro() {
                 <Text style={styles.coverBadgeText}>{labelsTipo[tipo]}</Text>
               </View>
               <Text style={styles.coverTitle}>{titulo.trim() || "Seu encontro vai aparecer assim"}</Text>
+              {fotos.length > 0 ? <Text style={styles.coverMeta}>{`${fotos.length} ${fotos.length === 1 ? "foto selecionada" : "fotos selecionadas"}`}</Text> : null}
               <Text style={styles.coverMeta}>
                 {[bairro.trim() || "Bairro", data.trim(), hora.trim()].join(" • ")}
               </Text>
@@ -627,7 +616,7 @@ export default function CriarEncontro() {
                 </View>
                 <View style={styles.coverStatChip}>
                   <Ionicons name="location-outline" size={13} color={colors.white} />
-                  <Text style={styles.coverStatText}>{bairro.trim() || "Defina o bairro"}</Text>
+                  <Text style={styles.coverStatText}>{bairro.trim() || cidade.trim() || "Escolha o local"}</Text>
                 </View>
               </View>
             </View>
@@ -703,72 +692,75 @@ export default function CriarEncontro() {
           <Animated.View style={[styles.sectionCard, sectionTwoAnimation]}>
             <Text style={styles.sectionTitle}>Local e horario</Text>
             <Text style={styles.sectionDescription}>
-              Voce pode digitar o endereco manualmente, mas o melhor fluxo e procurar no mapa e confirmar o pin.
+              Escolha o ponto no mapa. Você não precisa saber o endereço de cabeça.
             </Text>
-
-            <Text style={styles.label}>Cidade</Text>
-            <TextInput
-              value={cidade}
-              onChangeText={setCidade}
-              style={[styles.input, cidadeState.invalid && styles.inputError]}
-              placeholder="Ex: Sao Paulo"
-              placeholderTextColor={colors.textSoft}
-            />
-            {cidadeState.invalid ? <Text style={styles.errorText}>{cidadeState.message}</Text> : null}
-
-            <Text style={styles.label}>Bairro</Text>
-            <TextInput
-              value={bairro}
-              onChangeText={setBairro}
-              style={[styles.input, bairroState.invalid && styles.inputError]}
-              placeholder="Ex: Pinheiros"
-              placeholderTextColor={colors.textSoft}
-            />
-            {bairroState.invalid ? <Text style={styles.errorText}>{bairroState.message}</Text> : null}
-
-            <Text style={styles.label}>Endereco</Text>
-            <TextInput
-              value={endereco}
-              onChangeText={setEndereco}
-              style={[styles.input, enderecoState.invalid && styles.inputError]}
-              placeholder="Ex: Rua dos Pinheiros, 220"
-              placeholderTextColor={colors.textSoft}
-            />
-            {enderecoState.invalid ? <Text style={styles.errorText}>{enderecoState.message}</Text> : null}
 
             <View style={styles.locationPickerCard}>
               <View style={styles.locationPickerHeader}>
                 <View style={styles.locationPickerCopy}>
                   <Text style={styles.locationPickerTitle}>Escolha o local no mapa</Text>
                   <Text style={styles.locationPickerText}>
-                    Abra a busca de endereco, selecione um resultado como no Uber e ajuste o pin se precisar.
+                    Arraste o pin até o ponto exato ou toque no mapa. Você também pode buscar um endereço.
                   </Text>
                 </View>
                 <ScalePressable style={styles.mapButton} onPress={openMapPicker} pressedScale={0.97}>
-                  <Ionicons name="map-outline" size={16} color={colors.white} />
-                  <Text style={styles.mapButtonText}>Selecionar no mapa</Text>
+                  <Ionicons name="map-outline" size={16} color={colors.onAction} />
+                  <Text style={styles.mapButtonText}>{selectedCoordinate ? "Alterar no mapa" : "Selecionar no mapa"}</Text>
                 </ScalePressable>
               </View>
               <View style={styles.locationHighlights}>
                 <View style={styles.locationHighlightCard}>
                   <Ionicons name="search-outline" size={16} color={colors.secondary} />
-                  <Text style={styles.locationHighlightText}>Busque o endereco digitando como no Uber.</Text>
+                  <Text style={styles.locationHighlightText}>Pesquise um lugar, se quiser.</Text>
                 </View>
                 <View style={styles.locationHighlightCard}>
                   <Ionicons name="pin-outline" size={16} color={colors.secondary} />
-                  <Text style={styles.locationHighlightText}>Depois ajuste o pin para maior precisao.</Text>
+                  <Text style={styles.locationHighlightText}>Arraste o pin para marcar o ponto exato.</Text>
                 </View>
               </View>
               {selectedCoordinate ? (
                 <View style={styles.locationSummary}>
                   <Ionicons name="location" size={16} color={colors.secondary} />
                   <Text style={styles.locationSummaryText}>
-                    {`${selectedCoordinate.latitude.toFixed(5)}, ${selectedCoordinate.longitude.toFixed(5)}`}
+                    {endereco.trim() || "Ponto marcado no mapa"}
                   </Text>
                 </View>
               ) : null}
               {localState.invalid ? <Text style={styles.errorText}>{localState.message}</Text> : null}
             </View>
+
+            <Text style={styles.label}>Cidade</Text>
+            <TextInput
+              value={cidade}
+              onChangeText={setCidade}
+              editable={!resolvendoEndereco}
+              style={[styles.input, cidadeState.invalid && styles.inputError]}
+              placeholder="Ex: Sao Paulo"
+              placeholderTextColor={colors.textSoft}
+            />
+            {cidadeState.invalid ? <Text style={styles.errorText}>{cidadeState.message}</Text> : null}
+
+            <Text style={styles.label}>Bairro (opcional)</Text>
+            <TextInput
+              value={bairro}
+              onChangeText={setBairro}
+              editable={!resolvendoEndereco}
+              style={[styles.input, bairroState.invalid && styles.inputError]}
+              placeholder="Ex: Pinheiros"
+              placeholderTextColor={colors.textSoft}
+            />
+            {bairroState.invalid ? <Text style={styles.errorText}>{bairroState.message}</Text> : null}
+
+            <Text style={styles.label}>Endereço ou ponto de referência (opcional)</Text>
+            <TextInput
+              value={endereco}
+              onChangeText={setEndereco}
+              editable={!resolvendoEndereco}
+              style={[styles.input, enderecoState.invalid && styles.inputError]}
+              placeholder="Ex: Rua dos Pinheiros, 220"
+              placeholderTextColor={colors.textSoft}
+            />
+            {enderecoState.invalid ? <Text style={styles.errorText}>{enderecoState.message}</Text> : null}
 
             {resolvendoEndereco ? (
               <View style={styles.addressStatusRow}>
@@ -911,13 +903,16 @@ export default function CriarEncontro() {
               latitudeDelta: 0.02,
               longitudeDelta: 0.02,
             }}
-            onRegionChangeComplete={(region) =>
-              setDraftCoordinate({
-                latitude: region.latitude,
-                longitude: region.longitude,
-              })
-            }
-          />
+            onMapReady={() => mapRef.current?.animateToRegion(buildMapRegion(draftCoordinate.latitude, draftCoordinate.longitude))}
+            onPress={(event) => setDraftCoordinate(event.nativeEvent.coordinate)}
+          >
+            <Marker
+              coordinate={draftCoordinate}
+              draggable
+              onDragEnd={(event) => setDraftCoordinate(event.nativeEvent.coordinate)}
+              title="Local do encontro"
+            />
+          </MapView>
 
           <View pointerEvents="box-none" style={styles.mapOverlay}>
             <View style={styles.mapTopChrome}>
@@ -927,7 +922,7 @@ export default function CriarEncontro() {
                 </ScalePressable>
                 <View style={styles.mapModalHeaderText}>
                   <Text style={styles.title}>Escolher local do encontro</Text>
-                  <Text style={styles.mapModalSubtitle}>Busque como no Uber e mova o mapa por baixo do pin central.</Text>
+                  <Text style={styles.mapModalSubtitle}>Arraste o pin ou toque no mapa para escolher o ponto.</Text>
                 </View>
               </View>
 
@@ -949,7 +944,7 @@ export default function CriarEncontro() {
                 </View>
                 <View style={styles.searchHintRow}>
                   <Ionicons name="sparkles-outline" size={14} color={colors.secondary} />
-                  <Text style={styles.searchHintText}>Digite rua, numero e cidade para resultados mais precisos.</Text>
+                  <Text style={styles.searchHintText}>Busca opcional: digite um lugar ou endereço.</Text>
                 </View>
 
                 {buscandoLocais ? (
@@ -985,14 +980,6 @@ export default function CriarEncontro() {
               </View>
             </View>
 
-            <View pointerEvents="none" style={styles.centerPinWrap}>
-              <View style={styles.centerPinShadow} />
-              <View style={styles.centerPinStem} />
-              <View style={styles.centerPinHead}>
-                <Ionicons name="location" size={22} color={colors.white} />
-              </View>
-            </View>
-
             <View style={styles.mapFloatingActions}>
               <ScalePressable style={styles.locateFloatingButton} onPress={() => void pickCurrentLocation()} pressedScale={0.94}>
                 <Ionicons name="locate-outline" size={18} color={colors.text} />
@@ -1002,7 +989,7 @@ export default function CriarEncontro() {
 
           <View style={styles.mapSheet}>
             <View style={styles.mapSheetHandle} />
-            <Text style={styles.mapSheetTitle}>Endereco selecionado</Text>
+            <Text style={styles.mapSheetTitle}>Local selecionado</Text>
             {resolvendoPin ? (
               <View style={styles.mapAddressLoadingRow}>
                 <ActivityIndicator size="small" color={colors.secondary} />
@@ -1011,22 +998,13 @@ export default function CriarEncontro() {
             ) : (
               <Text style={styles.mapSheetAddress}>{draftAddress}</Text>
             )}
-            <View style={styles.mapCoordinateChip}>
-              <Ionicons name="locate-outline" size={14} color={colors.secondary} />
-              <Text style={styles.mapCoordinateText}>
-                {`${draftCoordinate.latitude.toFixed(5)}, ${draftCoordinate.longitude.toFixed(5)}`}
-              </Text>
-            </View>
             <Text style={styles.mapSheetHint}>
-              Se estiver perto, confirme. Para ajustar, continue movendo o mapa ate o pin ficar exatamente no ponto desejado.
+              Segure e arraste o pin ou toque no ponto desejado. Depois, confirme o local.
             </Text>
             <View style={styles.mapSheetActions}>
-              <ScalePressable style={styles.primaryActionButton} onPress={() => void confirmMapSelection()} pressedScale={0.97}>
+              <Pressable style={styles.primaryActionButton} onPress={() => void confirmMapSelection()}>
                 <Text style={styles.primaryActionButtonText}>Confirmar local</Text>
-              </ScalePressable>
-              <ScalePressable style={styles.secondaryActionButton} onPress={() => void pickCurrentLocation()} pressedScale={0.97}>
-                <Text style={styles.secondaryActionButtonText}>Minha localizacao</Text>
-              </ScalePressable>
+              </Pressable>
             </View>
           </View>
         </SafeAreaView>
@@ -1035,7 +1013,9 @@ export default function CriarEncontro() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles() {
+  const { colors, shadows } = friendsZoneTheme;
+  return StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -1255,7 +1235,7 @@ const styles = StyleSheet.create({
     gap: 8,
     ...shadows.card,
   },
-  fieldHint: { fontSize: 12, color: "#64748B", lineHeight: 18, marginTop: 6 },
+  fieldHint: { fontSize: 12, color: colors.textMuted, lineHeight: 18, marginTop: 6 },
   sectionTitle: {
     color: colors.text,
     fontSize: 16,
@@ -1283,7 +1263,7 @@ const styles = StyleSheet.create({
   },
   inputError: {
     borderColor: colors.danger,
-    backgroundColor: "#FFF6F5",
+    backgroundColor: colors.surfaceAlt,
   },
   errorText: {
     color: colors.danger,
@@ -1359,10 +1339,10 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 14,
     borderRadius: 14,
-    backgroundColor: colors.secondary,
+    backgroundColor: colors.action,
   },
   mapButtonText: {
-    color: colors.white,
+    color: colors.onAction,
     fontWeight: "700",
     fontSize: 13,
   },
@@ -1494,8 +1474,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   chipActive: {
-    backgroundColor: colors.secondary,
-    borderColor: colors.secondary,
+    backgroundColor: colors.action,
+    borderColor: colors.action,
   },
   chipError: {
     borderColor: colors.danger,
@@ -1506,12 +1486,12 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   chipTextActive: {
-    color: colors.white,
+    color: colors.onAction,
   },
   saveButton: {
     minHeight: 50,
     borderRadius: 14,
-    backgroundColor: colors.secondary,
+    backgroundColor: colors.action,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1519,7 +1499,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   saveButtonText: {
-    color: colors.white,
+    color: colors.onAction,
     fontSize: 15,
     fontWeight: "700",
   },
@@ -1572,8 +1552,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingHorizontal: 16,
-    paddingBottom: 2,
+    padding: 10,
+    marginHorizontal: 16,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
   },
   mapModalHeaderText: {
     flex: 1,
@@ -1617,6 +1599,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
   },
   searchHintText: {
     flex: 1,
@@ -1699,7 +1686,7 @@ const styles = StyleSheet.create({
   mapFloatingActions: {
     position: "absolute",
     right: 16,
-    bottom: 194,
+    bottom: 250,
     gap: 10,
   },
   locateFloatingButton: {
@@ -1714,8 +1701,13 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   mapSheet: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: colors.surface,
     padding: 16,
+    paddingBottom: 24,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     gap: 10,
@@ -1799,11 +1791,12 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.secondary,
+    backgroundColor: colors.action,
   },
   primaryActionButtonText: {
-    color: colors.white,
+    color: colors.onAction,
     fontWeight: "700",
     fontSize: 13,
   },
 });
+}
