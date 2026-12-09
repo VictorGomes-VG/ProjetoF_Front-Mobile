@@ -20,7 +20,7 @@ import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
-import MapView, { Marker } from "../src/components/AppMap";
+import MapView from "../src/components/AppMap";
 import { useAuthSession } from "./data/authStore";
 import ScalePressable from "./components/ScalePressable";
 import EventEmojiPicker from "./components/EventEmojiPicker";
@@ -854,15 +854,11 @@ export default function CriarEncontro() {
               longitudeDelta: 0.02,
             }}
             onMapReady={() => mapRef.current?.animateToRegion(buildMapRegion(draftCoordinate.latitude, draftCoordinate.longitude))}
-            onPress={(event) => setDraftCoordinate(event.nativeEvent.coordinate)}
-          >
-            <Marker
-              coordinate={draftCoordinate}
-              draggable
-              onDragEnd={(event) => setDraftCoordinate(event.nativeEvent.coordinate)}
-              title="Local do encontro"
-            />
-          </MapView>
+            onPress={(event) => { const point = event.nativeEvent.coordinate; setDraftCoordinate(point); mapRef.current?.animateToRegion(buildMapRegion(point.latitude, point.longitude, 0.008)); }}
+            onRegionChangeComplete={(region, details) => { if (details?.isGesture !== false) setDraftCoordinate({ latitude: region.latitude, longitude: region.longitude }); }}
+          />
+
+          <View pointerEvents="none" style={styles.mapCenterPin}><Ionicons name="location" size={40} color={colors.secondary} /></View>
 
           <View pointerEvents="box-none" style={styles.mapOverlay}>
             <View style={styles.mapTopChrome}>
@@ -872,7 +868,7 @@ export default function CriarEncontro() {
                 </ScalePressable>
                 <View style={styles.mapModalHeaderText}>
                   <Text style={styles.title}>Escolher local do encontro</Text>
-                  <Text style={styles.mapModalSubtitle}>Arraste o pin ou toque no mapa para escolher o ponto.</Text>
+                  <Text style={styles.mapModalSubtitle}>Mova o mapa até o pin ficar no local desejado.</Text>
                 </View>
               </View>
 
@@ -1496,6 +1492,7 @@ function createStyles() {
     ...StyleSheet.absoluteFillObject,
     justifyContent: "space-between",
   },
+  mapCenterPin: { position: "absolute", top: "50%", left: "50%", marginLeft: -20, marginTop: -40, zIndex: 1 },
   mapTopChrome: {
     paddingTop: 8,
     gap: 10,

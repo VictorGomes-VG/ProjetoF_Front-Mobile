@@ -74,7 +74,7 @@ export function Marker(props: MarkerProps) {
     icon.textContent = emoji;
     Object.assign(icon.style, { width: "42px", height: "42px", borderRadius: "50%", background: "white", border: "2px solid #0F274D", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "26px", boxShadow: "0 3px 10px #0003" });
     const marker = context.library.marker([props.coordinate.latitude, props.coordinate.longitude], { title: props.title ?? emoji, draggable: props.draggable, icon: context.library.divIcon({ html: icon, className: "friendzone-pin", iconSize: [46, 46], iconAnchor: [23, 23] }) }).addTo(context.map);
-    marker.on("click", () => currentProps.current.onPress?.({ nativeEvent: { coordinate: currentProps.current.coordinate } } as Parameters<NonNullable<MarkerProps["onPress"]>>[0]));
+    marker.on("click", () => currentProps.current.onPress?.({ nativeEvent: { coordinate: currentProps.current.coordinate }, stopPropagation() {} } as Parameters<NonNullable<MarkerProps["onPress"]>>[0]));
     marker.on("dragend", () => { const point = marker.getLatLng(); currentProps.current.onDragEnd?.({ nativeEvent: { coordinate: { latitude: point.lat, longitude: point.lng } } } as Parameters<NonNullable<MarkerProps["onDragEnd"]>>[0]); });
     return () => { marker.remove(); };
   }, [context, props.coordinate.latitude, props.coordinate.longitude, props.title, props.draggable, emoji]);
