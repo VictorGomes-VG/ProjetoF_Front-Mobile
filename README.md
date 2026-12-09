@@ -2,6 +2,14 @@
 
 ## Beta Android e notificações
 
+Os perfis `development`, `preview` e `production` estão em `eas.json`. Para `preview` e `production`, configure no ambiente EAS correspondente `EXPO_PUBLIC_API_URL` (HTTPS e domínio público), `APP_ANDROID_PACKAGE`, `GOOGLE_MAPS_ANDROID_API_KEY` e `EXPO_PROJECT_ID` (UUID do projeto Expo/EAS). A configuração falha antes da build se esses valores faltarem ou se a API apontar para HTTP/localhost/IP. Escolha um identificador Android disponível e mantenha a mesma assinatura para atualizações. Restrinja a chave Maps pelo pacote e pelo SHA-1 da assinatura. `EXPO_PUBLIC_API_URL` e a chave Maps embutida no aplicativo não são segredos.
+
+Para push Android, configure o projeto Firebase e as credenciais FCM no EAS e disponibilize `GOOGLE_SERVICES_JSON` como arquivo secreto do EAS; confirme que o arquivo está disponível no worker de build. Nunca versione credenciais, arquivos `google-services.json` ou keystores. As contas Expo e Firebase ainda precisam ser criadas/vinculadas.
+
+O workflow `Mobile CI` valida o código em PRs e na branch principal. O workflow manual `Build Android beta` executa novamente essas verificações e usa o segredo `EXPO_TOKEN` do ambiente GitHub `beta` para iniciar a build EAS de distribuição interna; configure primeiro as variáveis do ambiente EAS `preview` e o projeto. O APK é instalado diretamente no Android e não exige Metro.
+
+A busca de localização deixou de enviar autocomplete ao Nominatim público. No Android/iOS ela usa a busca nativa somente quando a pessoa toca na lupa e pode exigir permissão de localização; se falhar ou estiver indisponível no navegador, a pessoa ainda pode marcar o ponto diretamente no mapa. Antes de voltar a oferecer autocomplete, escolha e configure um provedor que o permita e revise seus custos.
+
 O aplicativo registra o dispositivo e abre o encontro ao tocar em uma notificação. No momento, o projeto ainda não está vinculado ao Expo/EAS ou ao Firebase: o envio real de push não está ativado. O Expo Go no Android não permite validar push remoto neste SDK; use uma development build ou uma build de teste.
 
 Para preparar um beta: crie ou vincule um projeto Expo/EAS, defina um identificador Android único (`android.package`), cadastre esse aplicativo em um projeto Firebase e configure as credenciais FCM no EAS seguindo a [documentação oficial](https://docs.expo.dev/push-notifications/push-notifications-setup/). Configure o `projectId` do EAS no aplicativo, gere a build e teste em dispositivos reais. Não versione arquivos de credenciais ou chaves privadas. O backend precisa de `Push:Enabled=true` no ambiente que fará os envios.

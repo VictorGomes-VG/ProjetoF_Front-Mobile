@@ -169,44 +169,12 @@ function buildValidationErrors(input: {
   return errors;
 }
 
-async function searchPlaces(query: string) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8000);
-  const params = new URLSearchParams({
-    q: query,
-    format: "jsonv2",
-    addressdetails: "1",
-    limit: "6",
-    countrycodes: "br",
-    "accept-language": "pt-BR",
-  });
-
-  let response: Response;
-
-  try {
-    response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
-      headers: {
-        Accept: "application/json",
-      },
-      signal: controller.signal,
-    });
-  } catch (error) {
-    clearTimeout(timeoutId);
-
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("A busca de enderecos demorou demais. Tente novamente.");
-    }
-
-    throw error;
-  }
-
-  clearTimeout(timeoutId);
-
-  if (!response.ok) {
-    throw new Error("Nao foi possivel pesquisar os enderecos agora.");
-  }
-
-  return (await response.json()) as SearchPlaceResult[];
+async function searchPlaces(query: string): Promise<SearchPlaceResult[]> {
+  if (Platform.OS === "web") throw new Error("A busca de endereços não está disponível aqui. Toque no mapa para marcar o local.");
+  const permission = await Location.requestForegroundPermissionsAsync();
+  if (!permission.granted) throw new Error("Ative a localização para pesquisar ou escolha o ponto diretamente no mapa.");
+  const places = await withTimeout(Location.geocodeAsync(query), 8000, "A busca demorou demais. Tente novamente.");
+  return places.slice(0, 1).map((place, index) => ({ place_id: index, lat: String(place.latitude), lon: String(place.longitude), display_name: query }));
 }
 
 function formatPlacePreview(place: SearchPlaceResult) {
@@ -217,7 +185,7 @@ function formatPlacePreview(place: SearchPlaceResult) {
 
   return {
     title: road || place.display_name.split(",").slice(0, 2).join(", "),
-    subtitle: region || place.display_name,
+    subtitle: region || "Resultado aproximado. Confira o ponto no mapa.",
   };
 }
 
@@ -259,6 +227,7 @@ export default function CriarEncontro() {
   const { location: userLocation, refreshLocation } = useUserLocation();
   const mapRef = useRef<MapView | null>(null);
   const geocodeVersion = useRef(0);
+  const searchVersion = useRef(0);
 
   const [salvando, setSalvando] = useState(false);
   const [mapaAberto, setMapaAberto] = useState(false);
@@ -430,51 +399,31 @@ export default function CriarEncontro() {
     };
   }, [draftCoordinate, mapaAberto]);
 
-  useEffect(() => {
-    if (!mapaAberto) {
-      return;
-    }
-
+  async function handleSearchPlaces() {
     const query = draftSearchQuery.trim();
-
-    if (query.length < 3) {
-      setSearchResults([]);
-      setBuscandoLocais(false);
-      setLocalSearchError(null);
-      return;
+    if (query.length < 3) { setLocalSearchError("Digite pelo menos três caracteres para pesquisar."); return; }
+    const version = ++searchVersion.current;
+    setBuscandoLocais(true);
+    setLocalSearchError(null);
+    setSearchResults([]);
+    try {
+      const results = await searchPlaces(query);
+      if (version !== searchVersion.current) return;
+      setSearchResults(results);
+      if (!results.length) setLocalSearchError("Nenhum local encontrado. Você pode tocar no mapa para escolher.");
+    } catch (error) {
+      if (version === searchVersion.current) setLocalSearchError(error instanceof Error ? error.message : "Não foi possível pesquisar agora.");
+    } finally {
+      if (version === searchVersion.current) setBuscandoLocais(false);
     }
-
-    let isActive = true;
-    const timeoutId = setTimeout(async () => {
-      try {
-        setBuscandoLocais(true);
-        setLocalSearchError(null);
-        const results = await searchPlaces(query);
-        if (isActive) {
-          setSearchResults(results);
-        }
-      } catch (error) {
-        if (isActive) {
-          setLocalSearchError(error instanceof Error ? error.message : "Nao foi possivel pesquisar agora.");
-          setSearchResults([]);
-        }
-      } finally {
-        if (isActive) {
-          setBuscandoLocais(false);
-        }
-      }
-    }, 350);
-
-    return () => {
-      isActive = false;
-      clearTimeout(timeoutId);
-    };
-  }, [draftSearchQuery, mapaAberto]);
+  }
 
   function openMapPicker() {
     const baseCoordinate = selectedCoordinate ?? userLocation ?? DEFAULT_COORDINATE;
     setDraftCoordinate(baseCoordinate);
     setDraftAddress(endereco || "Procure um endereco ou mova o mapa por baixo do pin.");
+    searchVersion.current++;
+    setBuscandoLocais(false);
     setDraftSearchQuery(endereco || "");
     setSearchResults([]);
     setLocalSearchError(null);
@@ -505,6 +454,7 @@ export default function CriarEncontro() {
 
     setDraftCoordinate(nextCoordinate);
     setDraftAddress([preview.title, preview.subtitle].filter(Boolean).join("\n"));
+    searchVersion.current++;
     setDraftSearchQuery("");
     setSearchResults([]);
     setLocalSearchError(null);
@@ -928,23 +878,25 @@ export default function CriarEncontro() {
 
               <View style={styles.searchPanel}>
                 <View style={styles.searchInputWrap}>
-                  <Ionicons name="search" size={16} color={colors.textSoft} />
+                  <ScalePressable accessibilityRole="button" accessibilityLabel="Pesquisar endereço" onPress={() => void handleSearchPlaces()}><Ionicons name="search" size={20} color={colors.secondary} /></ScalePressable>
                   <TextInput
                     value={draftSearchQuery}
-                    onChangeText={setDraftSearchQuery}
+                    onChangeText={(value) => { searchVersion.current++; setBuscandoLocais(false); setDraftSearchQuery(value); setSearchResults([]); setLocalSearchError(null); }}
+                    onSubmitEditing={() => void handleSearchPlaces()}
+                    returnKeyType="search"
                     style={styles.searchInput}
                     placeholder="Ex: Rua dos Pinheiros 220, Sao Paulo"
                     placeholderTextColor={colors.textSoft}
                   />
                   {draftSearchQuery.trim().length > 0 ? (
-                    <ScalePressable onPress={() => setDraftSearchQuery("")} pressedScale={0.9}>
+                    <ScalePressable accessibilityRole="button" accessibilityLabel="Limpar pesquisa" onPress={() => { searchVersion.current++; setBuscandoLocais(false); setDraftSearchQuery(""); setSearchResults([]); setLocalSearchError(null); }} pressedScale={0.9}>
                       <Ionicons name="close-circle" size={18} color={colors.textSoft} />
                     </ScalePressable>
                   ) : null}
                 </View>
                 <View style={styles.searchHintRow}>
                   <Ionicons name="sparkles-outline" size={14} color={colors.secondary} />
-                  <Text style={styles.searchHintText}>Busca opcional: digite um lugar ou endereço.</Text>
+                  <Text style={styles.searchHintText}>Digite um lugar ou endereço e toque na lupa para pesquisar.</Text>
                 </View>
 
                 {buscandoLocais ? (

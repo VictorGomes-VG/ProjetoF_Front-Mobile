@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { type Encontro, type NovoEncontroInput } from "../data/mockEncontros";
+import { isDeploymentApiUrl } from "../../src/utils/apiEnvironment";
 
 type EventApiResponse = {
   isPrivate?: boolean;
@@ -140,6 +141,9 @@ export class ApiError extends Error {
 
 function resolveBaseUrl() {
   const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (!__DEV__ && !isDeploymentApiUrl(envUrl)) {
+    throw new Error("A URL HTTPS da API não foi configurada para esta versão do aplicativo.");
+  }
   if (envUrl) {
     return envUrl.replace(/\/$/, "");
   }
