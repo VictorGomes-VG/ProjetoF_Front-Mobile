@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isSingleEventEmoji } from "../app/utils/eventEmoji";
 import pattern from "../app/data/emojiPattern.json";
@@ -11,7 +11,8 @@ test.each(["", "hello", "1", "#", " ", "🏐☕", "a🏐", "🏐a", "🏐\n", "�
   expect(isSingleEventEmoji(value)).toBe(false);
 });
 
-test("API and app use the same Unicode emoji pattern", () => {
-  const backend = readFileSync(resolve(process.cwd(), "../ProjetoF_Backend/Domain/ProjetoF.Domain/Policies/EmojiPattern.txt"), "utf8").trim();
+const backendPatternPath = resolve(process.cwd(), "../ProjetoF_Backend/Domain/ProjetoF.Domain/Policies/EmojiPattern.txt");
+(existsSync(backendPatternPath) ? test : test.skip)("API and app use the same Unicode emoji pattern", () => {
+  const backend = readFileSync(backendPatternPath, "utf8").trim();
   expect(pattern).toBe(backend);
 });
