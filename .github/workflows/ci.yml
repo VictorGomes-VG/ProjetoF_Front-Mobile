@@ -21,3 +21,4 @@ jobs:
       - run: npx jest --runInBand --watch=false
       - run: npm run check:emoji
       - run: npx expo config --type public > /dev/null
+      - run: node scripts/check-expo-config.cjs
