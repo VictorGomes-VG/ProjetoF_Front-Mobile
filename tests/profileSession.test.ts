@@ -14,7 +14,7 @@ const apiUpdate = jest.mocked(updateCurrentUser);
 beforeEach(async () => {
   jest.clearAllMocks();
   apiRegister.mockResolvedValue({ accessToken: "token-1", expiresAtUtc: "", user });
-  await register({ ...user, password: "test-password" });
+  await register({ ...user, password: "test-password", birthDate: "1990-01-01" });
 });
 
 test("saving replaces the profile with the server response and preserves the session", async () => {
@@ -37,7 +37,7 @@ test("a late response cannot overwrite a new session", async () => {
   apiUpdate.mockReturnValue(new Promise((done) => { resolve = done; }));
   const pending = saveProfile(input);
   apiRegister.mockResolvedValue({ accessToken: "token-2", expiresAtUtc: "", user: { ...user, id: "user-2" } });
-  await register({ ...user, password: "test-password" });
+  await register({ ...user, password: "test-password", birthDate: "1990-01-01" });
   resolve({ ...user, ...input });
   await expect(pending).rejects.toThrow("Sua sessão mudou");
   expect(useAuthSession().user?.id).toBe("user-2");

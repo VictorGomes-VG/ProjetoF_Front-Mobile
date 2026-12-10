@@ -27,13 +27,10 @@ type AuthState = {
 };
 
 type RegisterInput = {
-  inviteToken?: string;
   fullName: string;
   email: string;
   password: string;
-  city: string;
-  bio: string;
-  interests: string[];
+  birthDate: string;
 };
 
 const listeners = new Set<Listener>();

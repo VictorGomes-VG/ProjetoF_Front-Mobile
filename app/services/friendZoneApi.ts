@@ -91,8 +91,6 @@ export type AuthPayload = {
 export type UpdateProfileInput = Pick<UserProfile, "fullName" | "city" | "bio" | "interests">;
 
 export type ParticipationRequest = { userId: string; name: string; createdAtUtc: string };
-export async function getAdminCapabilities() { return requestJson<{ canInvite: boolean }>("/api/admin/capabilities", { auth: true }); }
-export async function inviteUser(email: string) { return requestJson<{ id: string }>("/api/admin/invites", { auth: true, method: "POST", body: JSON.stringify({ email }) }); }
 export async function getMyRequest(eventId: string) { return requestJson<{ status: string | null }>(`/api/events/${eventId}/requests/mine`, { auth: true }); }
 export async function requestParticipation(eventId: string) { return requestJson<{ status: string }>(`/api/events/${eventId}/requests`, { auth: true, method: "POST" }); }
 export async function getParticipationRequests(eventId: string) { return requestJson<ParticipationRequest[]>(`/api/events/${eventId}/requests`, { auth: true }); }
@@ -416,13 +414,10 @@ export async function loginWithPassword(email: string, password: string) {
 }
 
 export async function registerUser(input: {
-  inviteToken?: string;
   fullName: string;
   email: string;
   password: string;
-  city: string;
-  bio: string;
-  interests: string[];
+  birthDate: string;
 }) {
   const response = await requestJson<AuthTokenApiResponse>("/api/auth/register", {
     method: "POST",

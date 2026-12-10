@@ -5,7 +5,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
 import { login, register, useAuthSession } from "./data/authStore";
 import { hydrateEncontros, resetEncontrosState } from "./data/encontrosStore";
-import { interestsCatalog } from "./data/interestsCatalog";
+import DateTimePicker from "@react-native-community/datetimepicker";
+import { parseBirthDate } from "./utils/birthDate";
 import { friendsZoneTheme, useThemeSettings } from "./theme";
 
 export default function Login() {
@@ -15,12 +16,10 @@ export default function Login() {
   const session = useAuthSession();
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [fullName, setFullName] = useState("");
-  const [city, setCity] = useState("");
-  const [bio, setBio] = useState("");
-  const [interests, setInterests] = useState<string[]>([]);
+  const [birthDate, setBirthDate] = useState("");
+  const [showDatePicker, setShowDatePicker] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [inviteToken, setInviteToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [validationError, setValidationError] = useState("");
 
@@ -36,17 +35,16 @@ export default function Login() {
     if (session.isLoading) return;
     const missing: string[] = [];
     if (isRegisterMode && !fullName.trim()) missing.push("nome");
-    if (isRegisterMode && !city.trim()) missing.push("cidade");
-    if (isRegisterMode && !bio.trim()) missing.push("sobre você");
-    if (isRegisterMode && interests.length === 0) missing.push("interesse");
+    if (isRegisterMode && !birthDate.trim()) missing.push("data de nascimento");
     if (!email.trim()) missing.push("e-mail");
     if (!password) missing.push("senha");
-    if (isRegisterMode && !inviteToken.trim()) missing.push("convite");
     if (missing.length) { setValidationError(`Preencha: ${missing.join(", ")}.`); return; }
     if (isRegisterMode && (password.length < 10 || password.length > 128)) { setValidationError("A senha deve ter entre 10 e 128 caracteres."); return; }
+    const parsedBirthDate = isRegisterMode ? parseBirthDate(birthDate) : null;
+    if (isRegisterMode && !parsedBirthDate) { setValidationError("Informe uma data válida. Você precisa ter pelo menos 18 anos."); return; }
     setValidationError("");
     try {
-      if (isRegisterMode) await register({ fullName: fullName.trim(), email: email.trim(), password, inviteToken: inviteToken.trim(), city: city.trim(), bio: bio.trim(), interests });
+      if (isRegisterMode && parsedBirthDate) await register({ fullName: fullName.trim(), email: email.trim(), password, birthDate: parsedBirthDate });
       else await login(email.trim(), password);
       resetEncontrosState();
       await hydrateEncontros(true);
@@ -79,14 +77,12 @@ export default function Login() {
           </View>
           {isRegisterMode ? <View style={styles.fields}>
             <View style={styles.field}><Text style={styles.label}>Nome completo</Text><TextInput accessibilityLabel="Nome completo" value={fullName} onChangeText={setFullName} style={styles.input} placeholder="Como podemos chamar você?" placeholderTextColor={colors.textSoft} autoCapitalize="words" autoComplete="name" /></View>
-            <View style={styles.field}><Text style={styles.label}>Cidade</Text><TextInput accessibilityLabel="Cidade" value={city} onChangeText={setCity} style={styles.input} placeholder="Onde você mora?" placeholderTextColor={colors.textSoft} autoCapitalize="words" /></View>
-            <View style={styles.field}><Text style={styles.label}>Sobre você</Text><TextInput accessibilityLabel="Sobre você" value={bio} onChangeText={setBio} style={[styles.input, styles.multiline]} placeholder="O que você gosta de fazer?" placeholderTextColor={colors.textSoft} multiline maxLength={240} /></View>
-            <View style={styles.field}><Text style={styles.label}>Seus interesses</Text><Text style={styles.fieldHint}>Escolha pelo menos um. Você pode alterar depois.</Text><View style={styles.interestsWrap}>{interestsCatalog.map((interest) => { const selected = interests.includes(interest); return <Pressable key={interest} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setInterests((current) => current.includes(interest) ? current.filter((item) => item !== interest) : [...current, interest])} style={[styles.chip, selected && styles.chipActive]}><Text style={[styles.chipText, selected && styles.chipTextActive]}>{interest}</Text></Pressable>; })}</View></View>
+            <View style={styles.field}><Text style={styles.label}>Data de nascimento</Text><View style={styles.passwordWrap}><TextInput accessibilityLabel="Data de nascimento" value={birthDate} onChangeText={(text) => { const digits = text.replace(/\D/g, "").slice(0, 8); setBirthDate(digits.replace(/^(\d{2})(\d)/, "$1/$2").replace(/^(\d{2}\/\d{2})(\d)/, "$1/$2")); }} keyboardType="number-pad" placeholder="DD/MM/AAAA" placeholderTextColor={colors.textSoft} style={styles.passwordInput} />{Platform.OS !== "web" && <Pressable accessibilityRole="button" accessibilityLabel="Selecionar data de nascimento" onPress={() => setShowDatePicker(true)} style={styles.eyeButton}><Ionicons name="calendar-outline" size={21} color={colors.textMuted} /></Pressable>}</View><Text style={styles.fieldHint}>Você precisa ter pelo menos 18 anos.</Text></View>
+            {showDatePicker && Platform.OS !== "web" && <><DateTimePicker value={parseBirthDate(birthDate) ? new Date(`${parseBirthDate(birthDate)}T12:00:00`) : new Date(1995, 0, 1)} mode="date" maximumDate={new Date()} onChange={(_, date) => { setShowDatePicker(Platform.OS === "ios"); if (date) setBirthDate(`${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${date.getFullYear()}`); }} />{Platform.OS === "ios" && <Pressable accessibilityRole="button" onPress={() => setShowDatePicker(false)}><Text style={styles.fieldHint}>Concluído</Text></Pressable>}</>}
           </View> : null}
           <View style={styles.fields}>
             <View style={styles.field}><Text style={styles.label}>E-mail</Text><TextInput accessibilityLabel="E-mail" value={email} onChangeText={setEmail} style={styles.input} placeholder="voce@email.com" placeholderTextColor={colors.textSoft} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" /></View>
             <View style={styles.field}><Text style={styles.label}>Senha</Text><View style={styles.passwordWrap}><TextInput accessibilityLabel="Senha" value={password} onChangeText={setPassword} style={styles.passwordInput} placeholder={isRegisterMode ? "Crie uma senha segura" : "Sua senha"} placeholderTextColor={colors.textSoft} secureTextEntry={!showPassword} autoCapitalize="none" /><Pressable accessibilityRole="button" accessibilityLabel={showPassword ? "Ocultar senha" : "Mostrar senha"} onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}><Ionicons name={showPassword ? "eye-off-outline" : "eye-outline"} size={21} color={colors.textMuted} /></Pressable></View>{isRegisterMode ? <Text style={styles.fieldHint}>Use de 10 a 128 caracteres.</Text> : null}</View>
-            {isRegisterMode ? <View style={styles.field}><Text style={styles.label}>Código de convite</Text><TextInput accessibilityLabel="Código de convite" value={inviteToken} onChangeText={setInviteToken} style={styles.input} autoCapitalize="none" autoCorrect={false} placeholder="Código recebido por e-mail" placeholderTextColor={colors.textSoft} /><Text style={styles.fieldHint}>Durante os testes, o cadastro é feito por convite.</Text></View> : null}
           </View>
           {validationError ? <Text accessibilityRole="alert" style={styles.error}>{validationError}</Text> : null}
           {session.error ? <Text accessibilityRole="alert" style={styles.error}>{session.error}</Text> : null}

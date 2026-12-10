@@ -5,10 +5,9 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { logout, useAuthSession } from "../data/authStore";
-import { fetchMyEvents, getAdminCapabilities, mediaUrl } from "../services/friendZoneApi";
+import { fetchMyEvents, mediaUrl } from "../services/friendZoneApi";
 import { friendsZoneTheme, useThemeSettings } from "../theme";
 import ProfileEditor from "../components/ProfileEditor";
-import AdminInvites from "../components/AdminInvites";
 import { calculateProfileStats, getProfileInitials, type ProfileStats } from "../utils/profile";
 
 export default function Perfil() {
@@ -22,7 +21,6 @@ export default function Perfil() {
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
-  const [canInvite, setCanInvite] = useState(false);
   const requestId = useRef(0);
   const user = session.user;
   useEffect(() => setPhotoFailed(false), [user?.profilePhotoId]);
@@ -42,13 +40,10 @@ export default function Perfil() {
   }, []);
 
   useFocusEffect(useCallback(() => {
-    let active = true;
-    setCanInvite(false);
-    if (session.user?.id) void getAdminCapabilities().then((result) => { if (active) setCanInvite(result.canInvite); }).catch(() => { if (active) setCanInvite(false); });
     setStats(null);
     void loadStats();
-    return () => { active = false; requestId.current += 1; };
-  }, [loadStats, session.user?.id]));
+    return () => { requestId.current += 1; };
+  }, [loadStats]));
 
   function openEditor() {
     setSaved(false);
@@ -121,7 +116,6 @@ export default function Perfil() {
             <Pressable accessibilityRole="button" onPress={() => router.push(stats.createdCount === 0 && stats.joinedCount === 0 ? "/tabs/buscar" : "/tabs/locais")} style={styles.textAction}><Text style={styles.linkText}>{stats.createdCount === 0 && stats.joinedCount === 0 ? "Explorar encontros" : "Ver meus encontros"}</Text><Ionicons name="arrow-forward" size={17} color={friendsZoneTheme.colors.secondary} /></Pressable>
           </>}
         </View>
-        {canInvite && <AdminInvites />}
         <View style={styles.accountSection}>
           <Text style={styles.accountLabel}>E-mail da conta</Text>
           <Text style={styles.accountEmail} selectable>{user?.email}</Text>
