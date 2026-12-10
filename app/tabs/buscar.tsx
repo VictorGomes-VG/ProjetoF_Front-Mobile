@@ -316,8 +316,8 @@ export default function Buscar() {
             <Pressable accessibilityRole="button" accessibilityLabel={buscaAberta ? "Fechar busca" : "Abrir busca"} onPress={() => setBuscaAberta(!buscaAberta)} style={styles.searchIconButton}>
               <Ionicons name={buscaAberta ? "arrow-back" : "search"} size={22} color={friendsZoneTheme.colors.primary} />
             </Pressable>
-            {buscaAberta ? <TextInput autoFocus accessibilityLabel="Buscar encontros" value={busca} onChangeText={setBusca} placeholder="Busque encontros, bairros ou cidades" placeholderTextColor="#718096" style={styles.mapSearchInput} /> : <Pressable accessibilityRole="button" accessibilityLabel="Buscar encontros" onPress={() => setBuscaAberta(true)} style={styles.mapSearchPrompt}><Text style={styles.mapSearchPlaceholder} numberOfLines={1}>{busca.trim() || "Encontre seu próximo encontro"}</Text></Pressable>}
-            {busca.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Limpar busca" onPress={() => setBusca("")} style={styles.searchIconButton}><Ionicons name="close-circle" size={20} color="#94A3B8" /></Pressable> : null}
+            {buscaAberta ? <TextInput autoFocus accessibilityLabel="Buscar encontros" value={busca} onChangeText={setBusca} placeholder="Busque encontros ou bairros" placeholderTextColor={friendsZoneTheme.colors.textSoft} style={styles.mapSearchInput} /> : <Pressable accessibilityRole="button" accessibilityLabel="Buscar encontros" onPress={() => setBuscaAberta(true)} style={styles.mapSearchPrompt}><Text style={styles.mapSearchPlaceholder} numberOfLines={1}>{busca.trim() || "Encontre seu próximo encontro"}</Text></Pressable>}
+            {busca.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Limpar busca" onPress={() => setBusca("")} style={styles.searchIconButton}><Ionicons name="close-circle" size={20} color={friendsZoneTheme.colors.textMuted} /></Pressable> : null}
             <Pressable accessibilityRole="button" accessibilityLabel="Abrir filtros" onPress={() => setModalFiltroAberto(true)} style={styles.searchIconButton}><Ionicons name="options-outline" size={22} color={friendsZoneTheme.colors.text} />{totalFiltrosAtivos > 0 ? <View style={styles.searchIndicator} /> : null}</Pressable>
           </View>
           {buscaAberta ? <View style={styles.discoveryPanel}><DiscoveryControls /></View> : null}
@@ -560,7 +560,7 @@ function createStyles() {
   mapSearchPrompt: { flex: 1, justifyContent: "center", height: "100%" },
   mapSearchPlaceholder: { color: friendsZoneTheme.colors.textMuted, fontSize: 15 },
   mapSearchInput: { flex: 1, height: "100%", fontSize: 15, color: friendsZoneTheme.colors.text },
-  discoveryPanel: { marginHorizontal: 16, padding: 12, borderRadius: 18, backgroundColor: friendsZoneTheme.colors.surface, ...friendsZoneTheme.shadows.card },
+  discoveryPanel: { marginHorizontal: 16, borderRadius: 22, ...friendsZoneTheme.shadows.card },
   quickFilters: { paddingHorizontal: 16, gap: 8, paddingBottom: 4 },
   quickChip: { backgroundColor: friendsZoneTheme.colors.surface, paddingHorizontal: 17, height: 40, borderRadius: 22, justifyContent: "center", ...friendsZoneTheme.shadows.card },
   quickChipActive: { backgroundColor: friendsZoneTheme.colors.action },

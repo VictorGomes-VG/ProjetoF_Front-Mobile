@@ -119,7 +119,7 @@ function CardEncontro({ item, index }: { item: Encontro; index: number }) {
         }
         pressedScale={0.985}
       >
-        <Image source={{ uri: imageByTipo[item.tipo] }} style={styles.image} />
+        <Image source={{ uri: item.imagemUrl?.startsWith("http") ? item.imagemUrl : imageByTipo[item.tipo] }} style={styles.image} />
         <View style={styles.cardBody}>
           <View style={styles.badgeRow}>
             <View style={styles.badge}>
@@ -303,18 +303,18 @@ export default function Home() {
       <Animated.View style={[styles.header, headerAnimation]}>
         <View style={styles.headerCopy}>
           <Text style={styles.eyebrow}>FriendsZone</Text>
-          <Text style={styles.heading}>Lista dos encontros</Text>
-          <Text style={styles.subheading}>A mesma descoberta do mapa, agora em formato de lista para comparar melhor.</Text>
+          <Text style={styles.heading}>Encontre sua turma</Text>
+          <Text style={styles.subheading}>Descubra encontros para compartilhar bons momentos.</Text>
           <Text style={styles.locationHint}>
             {locationLoading
               ? "Obtendo sua localizacao..."
               : userLocation
-                ? `Sua localizacao: ${userLocation.latitude.toFixed(3)}, ${userLocation.longitude.toFixed(3)}`
+                ? "Encontros próximos de você"
                 : locationError || "Localização indisponível. Busque por cidade."}
           </Text>
         </View>
         <ScalePressable style={styles.filterButton} onPress={() => setModalFiltroAberto(true)} pressedScale={0.96}>
-          <Ionicons name="options-outline" size={16} color="#0F172A" />
+          <Ionicons name="options-outline" size={16} color={friendsZoneTheme.colors.text} />
           <Text style={styles.filterButtonText}>Filtro</Text>
           {totalFiltrosAtivos > 0 && (
             <View style={styles.filterBadge}>
@@ -324,7 +324,7 @@ export default function Home() {
         </ScalePressable>
       </Animated.View>
 
-      <DiscoveryControls />
+      <View style={styles.discoveryWrap}><DiscoveryControls /></View>
 
       {encontrosStatus.error ? (
         <Animated.View style={[styles.statusBanner, headerAnimation]}>
@@ -363,6 +363,8 @@ export default function Home() {
                 </View>
               ))}
             </View>
+          ) : !encontrosStatus.error ? (
+            <View style={styles.emptyState}><Ionicons name="sparkles-outline" size={28} color={friendsZoneTheme.colors.secondary} /><Text style={styles.emptyTitle}>Nenhum encontro por aqui</Text><Text style={styles.emptyText}>Experimente outra cidade ou ajuste seus filtros para descobrir novos encontros.</Text></View>
           ) : null
         }
         ListFooterComponent={
@@ -614,7 +616,7 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 6,
+    paddingBottom: 14,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
@@ -632,8 +634,8 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   heading: {
-    fontSize: 24,
-    fontWeight: "700",
+    fontSize: 26,
+    fontWeight: "800",
     color: friendsZoneTheme.colors.text,
   },
   subheading: {
@@ -651,7 +653,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: friendsZoneTheme.colors.border,
     backgroundColor: friendsZoneTheme.colors.surface,
-    minHeight: 36,
+    minHeight: 44,
     paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -676,6 +678,10 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
   },
+  discoveryWrap: { marginHorizontal: 16, marginBottom: 8 },
+  emptyState: { padding: 25, alignItems: "center", gap: 9, borderRadius: 22, backgroundColor: friendsZoneTheme.colors.surface, borderWidth: 1, borderColor: friendsZoneTheme.colors.border },
+  emptyTitle: { color: friendsZoneTheme.colors.text, fontSize: 16, fontWeight: "800", textAlign: "center" },
+  emptyText: { color: friendsZoneTheme.colors.textMuted, fontSize: 13, lineHeight: 19, textAlign: "center" },
   listContent: {
     paddingHorizontal: 16,
     paddingTop: 6,
@@ -774,7 +780,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 40,
     borderRadius: 14,
-    backgroundColor: friendsZoneTheme.colors.secondary,
+    backgroundColor: friendsZoneTheme.colors.action,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -787,7 +793,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   paginationButtonPrimaryText: {
-    color: "#fff",
+    color: friendsZoneTheme.colors.onAction,
     fontWeight: "700",
     fontSize: 13,
   },
@@ -805,11 +811,11 @@ const styles = StyleSheet.create({
   image: {
     width: "100%",
     height: 182,
-    backgroundColor: "#E2E8F0",
+    backgroundColor: friendsZoneTheme.colors.surfaceAlt,
   },
   cardBody: {
-    padding: 12,
-    gap: 6,
+    padding: 16,
+    gap: 8,
   },
   badgeRow: {
     flexDirection: "row",
@@ -879,7 +885,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     backgroundColor: friendsZoneTheme.colors.secondarySoft,
     borderWidth: 1,
-    borderColor: "#F7B3A9",
+    borderColor: friendsZoneTheme.colors.border,
   },
   communityText: {
     fontSize: 11,
