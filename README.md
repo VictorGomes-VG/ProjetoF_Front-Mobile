@@ -66,3 +66,14 @@ Join our community of developers creating universal apps.
 
 - [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
 - [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+
+
+### Google Maps no navegador, só para teste local
+
+- Para prototipar sem informar faturamento, use uma [Maps Demo Key](https://developers.google.com/maps/documentation/javascript/demo-key), se a conta for elegível. Se usar uma chave regular, habilite **Maps JavaScript API** em um projeto com faturamento configurado. Use uma chave **separada** da chave Android, com restrição de aplicativo **Sites** (`http://localhost:8081/*`) e restrição de API **Maps JavaScript API** para uma chave regular. Use só a origem e porta que você realmente abre, sem curingas amplos.
+- No Expo, se quiser sincronizar a configuração, cadastre `EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY` apenas no ambiente `development`. O Expo CLI coloca esse valor no JavaScript do navegador: restrinja a chave no Google Cloud e não use a chave Android. A variável precisa estar disponível localmente ao compilar; use `eas env:pull --environment development` com a sessão autenticada ou defina-a em `.env.local` (não versionado).
+- Rode `npm ci` e `npx expo start --web --localhost`. Abra o endereço local autorizado. O Google só é carregado em host de loopback se a variável estiver presente. Uma chave ausente, falha de autenticação ou demora no carregamento mantém o mapa atual (OpenFreeMap, com reserva OpenStreetMap). Nenhuma alteração no mapa Android.
+
+### Reputação pessoal no perfil
+
+O app exibe cinco estrelas a partir de `personalRating: { average: 4.5, count: 8 }` no objeto do usuário retornado pelo backend (login, cadastro e consultas/atualizações de `/api/auth/me`). O campo é opcional; use `null` quando não houver avaliações. A média é de 1 a 5, referente à **pessoa**, e a contagem deve ser um inteiro positivo. O app não usa avaliações de encontros para preencher essa nota. Este ajuste não cria o fluxo de envio de avaliações no backend.
