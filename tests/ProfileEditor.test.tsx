@@ -89,3 +89,12 @@ test("failed photo uploads show an error and keep the editor open", async () => 
   expect(screen.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe("Foto muito grande");
   expect(onSaved).not.toHaveBeenCalled();
 });
+
+test("a photo picker failure is shown without losing edits", async () => {
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockRejectedValueOnce(new Error("Picker unavailable"));
+  await change("Cidade", "São Paulo");
+  await act(async () => { screen.root.findByProps({ accessibilityLabel: "Escolher foto de perfil" }).props.onPress(); });
+  expect(screen.root.findByProps({ accessibilityRole: "alert" }).props.children).toContain("Não foi possível abrir suas fotos.");
+  expect(screen.root.findByProps({ accessibilityLabel: "Cidade" }).props.value).toBe("São Paulo");
+  expect(onClose).not.toHaveBeenCalled();
+});
