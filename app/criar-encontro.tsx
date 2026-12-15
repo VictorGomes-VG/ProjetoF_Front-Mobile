@@ -74,7 +74,7 @@ const coverByType: Record<EncontroTipo, string> = {
   cafe: "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1200&q=80",
 };
 
-type FieldKey = "titulo" | "descricao" | "cidade" | "bairro" | "endereco" | "dataHora" | "comunidadeTags" | "local";
+type FieldKey = "titulo" | "palavra" | "descricao" | "cidade" | "bairro" | "endereco" | "dataHora" | "comunidadeTags" | "local";
 
 type SearchPlaceResult = {
   place_id: number;
@@ -132,6 +132,7 @@ function formatTimeValue(value: Date) {
 
 function buildValidationErrors(input: {
   titulo: string;
+  palavra: string;
   descricao: string;
   cidade: string;
   bairro: string;
@@ -141,6 +142,8 @@ function buildValidationErrors(input: {
   selectedCoordinate: { latitude: number; longitude: number } | null;
 }) {
   const errors: Partial<Record<FieldKey, string>> = {};
+
+  if (!/^[\p{L}\p{M}\p{N}_-]{2,40}$/u.test(input.palavra.trim())) errors.palavra = "Use uma palavra de 2 a 40 caracteres, sem espaços.";
 
   if (!input.titulo.trim()) {
     errors.titulo = "Escolha um titulo claro para o encontro.";
@@ -201,6 +204,7 @@ function buildMapRegion(latitude: number, longitude: number, zoom = 0.01) {
 function buildPendingLabels(errors: Partial<Record<FieldKey, string>>) {
   const labels: Record<FieldKey, string> = {
     titulo: "Titulo",
+    palavra: "Palavra do encontro",
     descricao: "Descricao",
     cidade: "Cidade",
     bairro: "Bairro",
@@ -236,6 +240,7 @@ export default function CriarEncontro() {
   const [buscandoLocais, setBuscandoLocais] = useState(false);
   const [localSearchError, setLocalSearchError] = useState<string | null>(null);
   const [titulo, setTitulo] = useState("");
+  const [palavra, setPalavra] = useState("");
   const [descricao, setDescricao] = useState("");
   const [cidade, setCidade] = useState("");
   const [bairro, setBairro] = useState("");
@@ -263,6 +268,7 @@ export default function CriarEncontro() {
 
   const fieldErrors = buildValidationErrors({
     titulo,
+    palavra,
     descricao,
     cidade,
     bairro,
@@ -482,6 +488,7 @@ export default function CriarEncontro() {
     try {
       setSalvando(true);
       const novo = createdEventId ? null : await addEncontro({
+        attendanceWord: palavra.trim(),
         titulo: titulo.trim(),
         descricao: descricao.trim(),
         tipo,
@@ -626,6 +633,11 @@ export default function CriarEncontro() {
               placeholderTextColor={colors.textSoft}
             />
             {tituloState.invalid ? <Text style={styles.errorText}>{tituloState.message}</Text> : null}
+
+            <Text style={styles.label}>Palavra do encontro</Text>
+            <TextInput accessibilityLabel="Palavra do encontro" value={palavra} onChangeText={setPalavra} style={styles.input} placeholder="Ex: amizade" placeholderTextColor={colors.textSoft} maxLength={40} autoCapitalize="none" />
+            <Text style={styles.sectionDescription}>Os convidados verão a palavra após confirmar presença no dia.</Text>
+            {submitAttempted && fieldErrors.palavra ? <Text style={styles.errorText}>{fieldErrors.palavra}</Text> : null}
 
             <Text style={styles.label}>Descricao</Text>
             <TextInput

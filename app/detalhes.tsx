@@ -8,6 +8,8 @@ import ScalePressable from "./components/ScalePressable";
 import SkeletonBlock from "./components/SkeletonBlock";
 import EventEditor from "./components/EventEditor";
 import EventParticipants from "./components/EventParticipants";
+import AttendanceWord from "./components/AttendanceWord";
+import LegacyAttendanceWord from "./components/LegacyAttendanceWord";
 import PrivateParticipation from "./components/PrivateParticipation";
 import { cancelEncontro, joinEncontro, leaveEncontro, loadEncontroById, useEncontros, useEncontrosStatus } from "./data/encontrosStore";
 import { type EncontroTipo } from "./data/mockEncontros";
@@ -184,7 +186,7 @@ export default function Detalhes() {
                 <Ionicons name="qr-code-outline" size={14} color={friendsZoneTheme.colors.primary} />
                 <Text style={styles.codeChipText}>{`Codigo do encontro: ${encontro.codigo}`}</Text>
               </View>
-            ) : null}
+            ) : encontro.isOwner && encontro.state !== "cancelled" ? <LegacyAttendanceWord eventId={encontro.id} onSaved={() => void loadEncontroById(encontro.id)} /> : null}
             <View style={styles.ratingRow}>
               <AvaliacaoInfo nota={encontro.nota} totalAvaliacoes={encontro.totalAvaliacoes} />
               {medalha && (
@@ -213,7 +215,8 @@ export default function Detalhes() {
               <Ionicons name="people-outline" size={16} color={friendsZoneTheme.colors.textMuted} />
               <Text style={styles.infoText}>{`${encontro.participantes}/${encontro.capacidade} participantes`}</Text>
             </View>
-            <EventParticipants eventId={encontro.id} canView={Boolean(encontro.isJoined || encontro.isOwner)} count={encontro.participantes} />
+            <EventParticipants eventId={encontro.id} canView={Boolean(encontro.isJoined || encontro.isOwner)} count={encontro.participantes} isOwner={encontro.isOwner} currentUserId={session.user?.id} onChanged={() => void loadEncontroById(encontro.id)} />
+            {encontro.isJoined && !encontro.isOwner && <AttendanceWord eventId={encontro.id} />}
             <View style={styles.infoRow}>
               <Ionicons
                 name={vagasRestantes > 0 ? "checkmark-circle-outline" : "close-circle-outline"}

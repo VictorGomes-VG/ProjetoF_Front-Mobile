@@ -7,6 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { fetchMyEvents } from "../services/friendZoneApi";
 import { type Encontro } from "../data/mockEncontros";
 import FloatingCreateButton from "../components/FloatingCreateButton";
+import AttendanceConfirmation from "../components/AttendanceConfirmation";
 import { friendsZoneTheme as theme } from "../theme";
 import { useAuthSession } from "../data/authStore";
 import { useUnreadNotices } from "../hooks/useUnreadNotices";
@@ -14,6 +15,12 @@ import { useUnreadNotices } from "../hooks/useUnreadNotices";
 type MeuEncontro = Encontro & { status: "Criado por você" | "Confirmado" };
 const diasSemana = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+function isEventToday(date: string, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const get = (type: string) => parts.find((p) => p.type === type)?.value;
+  return date === `${get("year")}-${get("month")}-${get("day")}`;
+}
 
 export default function MeusEncontros() {
   const session = useAuthSession();
@@ -69,7 +76,7 @@ export default function MeusEncontros() {
         <View style={styles.legend}><View style={styles.legendDot} /><Text style={styles.legendText}>Dia com encontro</Text><Pressable accessibilityRole="button" onPress={() => { const hoje = new Date(); setMes(new Date(hoje.getFullYear(), hoje.getMonth(), 1)); setSelecionado(iso(hoje)); }}><Text style={styles.todayLink}>Hoje</Text></Pressable></View>
       </View>
       <View style={styles.sectionHeader}><View><Text style={styles.sectionTitle}>{tituloDia}</Text><Text style={styles.sectionSubtitle}>Encontros neste dia</Text></View><View style={styles.count}><Text style={styles.countText}>{encontrosDoDia.length}</Text></View></View>
-      {isLoading ? <View style={styles.empty}><ActivityIndicator color={theme.colors.secondary} /><Text style={styles.emptyText}>Carregando sua agenda...</Text></View> : error ? <View style={styles.empty}><Text style={styles.emptyTitle}>Não foi possível carregar</Text><Text style={styles.emptyText}>{error}</Text></View> : encontrosDoDia.length === 0 ? <View style={styles.empty}><View style={styles.emptyIcon}><Ionicons name="calendar-outline" size={24} color={theme.colors.secondary} /></View><Text style={styles.emptyTitle}>Nada marcado neste dia</Text><Text style={styles.emptyText}>Escolha outra data no calendário ou encontre algo para fazer.</Text></View> : encontrosDoDia.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => router.push({ pathname: "/detalhes", params: { id: item.id } })} style={styles.eventCard}><View style={styles.eventEmoji}><Text style={styles.emoji}>{item.pinEmoji || "📍"}</Text></View><View style={styles.eventBody}><Text style={styles.eventTitle}>{item.titulo}</Text><Text style={styles.eventMeta}>{item.hora} · {item.bairro}</Text><Text style={styles.eventStatus}>{item.state === "cancelled" ? "Cancelado" : item.state === "started" ? "Iniciado" : item.status}</Text></View><Ionicons name="chevron-forward" size={20} color={theme.colors.textMuted} /></Pressable>)}
+      {isLoading ? <View style={styles.empty}><ActivityIndicator color={theme.colors.secondary} /><Text style={styles.emptyText}>Carregando sua agenda...</Text></View> : error ? <View style={styles.empty}><Text style={styles.emptyTitle}>Não foi possível carregar</Text><Text style={styles.emptyText}>{error}</Text></View> : encontrosDoDia.length === 0 ? <View style={styles.empty}><View style={styles.emptyIcon}><Ionicons name="calendar-outline" size={24} color={theme.colors.secondary} /></View><Text style={styles.emptyTitle}>Nada marcado neste dia</Text><Text style={styles.emptyText}>Escolha outra data no calendário ou encontre algo para fazer.</Text></View> : encontrosDoDia.map((item) => <View key={item.id}><Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/detalhes", params: { id: item.id } })} style={styles.eventCard}><View style={styles.eventEmoji}><Text style={styles.emoji}>{item.pinEmoji || "📍"}</Text></View><View style={styles.eventBody}><Text style={styles.eventTitle}>{item.titulo}</Text><Text style={styles.eventMeta}>{item.hora} · {item.bairro}</Text><Text style={styles.eventStatus}>{item.state === "cancelled" ? "Cancelado" : item.state === "started" ? "Iniciado" : item.status}</Text></View><Ionicons name="chevron-forward" size={20} color={theme.colors.textMuted} /></Pressable>{item.status === "Confirmado" && item.state !== "cancelled" && isEventToday(item.data, item.timeZoneId ?? "America/Sao_Paulo") && <AttendanceConfirmation eventId={item.id} />}</View>)}
     </ScrollView>
     <FloatingCreateButton />
   </SafeAreaView>;

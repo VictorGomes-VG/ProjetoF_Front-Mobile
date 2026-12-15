@@ -91,6 +91,13 @@ export type AuthPayload = {
 export type UpdateProfileInput = Pick<UserProfile, "fullName" | "city" | "bio" | "interests">;
 
 export type ParticipationRequest = { userId: string; name: string; createdAtUtc: string };
+export type AttendanceStatus = { confirmed: boolean; word: string | null; wordPending: boolean };
+export async function getAttendance(eventId: string) { return requestJson<AttendanceStatus>(`/api/events/${encodeURIComponent(eventId)}/attendance`, { auth: true }); }
+export async function confirmAttendance(eventId: string) { return requestJson<AttendanceStatus>(`/api/events/${encodeURIComponent(eventId)}/attendance/confirm`, { auth: true, method: "POST" }); }
+export async function setLegacyAttendanceWord(eventId: string, word: string) { return requestJson<{ word: string }>(`/api/events/${encodeURIComponent(eventId)}/attendance/word`, { auth: true, method: "PUT", body: JSON.stringify({ word }) }); }
+export async function removeEventParticipant(eventId: string, userId: string) { return requestJson<void>(`/api/events/${encodeURIComponent(eventId)}/attendance/participants/${encodeURIComponent(userId)}`, { auth: true, method: "DELETE" }); }
+export async function fetchRemovedParticipants(eventId: string) { return requestJson<{ userId: string; name: string }[]>(`/api/events/${encodeURIComponent(eventId)}/attendance/removed`, { auth: true }); }
+export async function restoreEventParticipant(eventId: string, userId: string) { return requestJson<void>(`/api/events/${encodeURIComponent(eventId)}/attendance/removed/${encodeURIComponent(userId)}`, { auth: true, method: "DELETE" }); }
 export async function getMyRequest(eventId: string) { return requestJson<{ status: string | null }>(`/api/events/${eventId}/requests/mine`, { auth: true }); }
 export async function requestParticipation(eventId: string) { return requestJson<{ status: string }>(`/api/events/${eventId}/requests`, { auth: true, method: "POST" }); }
 export async function getParticipationRequests(eventId: string) { return requestJson<ParticipationRequest[]>(`/api/events/${eventId}/requests`, { auth: true }); }
@@ -230,6 +237,7 @@ function normalizeEncontro(item: EventApiResponse): Encontro {
 
 function toEventPayload(input: NovoEncontroInput) {
   return {
+    attendanceWord: input.attendanceWord,
     isPrivate: input.isPrivate ?? false,
     pinEmoji: input.pinEmoji ?? "📍",
     timeZoneId: input.timeZoneId ?? "America/Sao_Paulo",
