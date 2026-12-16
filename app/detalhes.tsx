@@ -7,6 +7,8 @@ import { useAuthSession } from "./data/authStore";
 import ScalePressable from "./components/ScalePressable";
 import EventEditor from "./components/EventEditor";
 import EventParticipants from "./components/EventParticipants";
+import AttendanceWord from "./components/AttendanceWord";
+import LegacyAttendanceWord from "./components/LegacyAttendanceWord";
 import PrivateParticipation from "./components/PrivateParticipation";
 import { cancelEncontro, joinEncontro, leaveEncontro, loadEncontroById, useEncontros, useEncontrosStatus } from "./data/encontrosStore";
 import { type EncontroTipo } from "./data/mockEncontros";
@@ -172,9 +174,11 @@ export default function Detalhes() {
           <View style={styles.separator} />
           <Info icon={details.cancelled ? "close-circle-outline" : "people-outline"} label="Participação" text={details.availability} />
         </View>
-        {details.isMember && encontro.codigo && !details.cancelled ? <View style={[styles.card, styles.codeCard]}>
+        {isOwner && encontro.codigo && !details.cancelled ? <View style={[styles.card, styles.codeCard]}>
           <Info icon="qr-code-outline" label="Código do encontro" text={encontro.codigo} selectable />
         </View> : null}
+        {isOwner && !encontro.codigo && !details.cancelled && <LegacyAttendanceWord eventId={encontro.id} onSaved={() => void loadEncontroById(encontro.id)} />}
+        {isJoined && !isOwner && !details.cancelled && <AttendanceWord eventId={encontro.id} />}
         <View style={styles.card}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>Sobre o encontro</Text>
           <Text style={styles.description}>{encontro.descricao}</Text>
@@ -184,7 +188,7 @@ export default function Detalhes() {
           {encontro.totalAvaliacoes > 0 && <AvaliacaoInfo nota={encontro.nota} totalAvaliacoes={encontro.totalAvaliacoes} />}
         </View>
         {details.isMember && <View style={styles.card}>
-          <EventParticipants eventId={encontro.id} canView count={encontro.participantes} />
+          <EventParticipants eventId={encontro.id} canView count={encontro.participantes} isOwner={isOwner} currentUserId={session.user?.id} onChanged={() => void loadEncontroById(encontro.id)} />
         </View>}
         {showManagement && <View style={styles.card}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>{isOwner ? "Organização" : "Sua participação"}</Text>

@@ -27,11 +27,11 @@ describe("my meetups agenda", () => {
     expect(result.history.map(({ id }) => id)).toEqual(["cancelled", "started", "past"]);
   });
 
-  it("does not show an accidentally returned code to users who are neither owners nor confirmed participants", () => {
+  it("only shows the owner's event code from the event payload", () => {
     const meetup = item("private", "2027-01-02T02:00:00Z", { isPrivate: true, codigo: "  ABC123  ", isOwner: false, isJoined: false });
     expect(getMyMeetupCode(meetup)).toBeNull();
     expect(getMyMeetupCode({ ...meetup, isOwner: true })).toBe("ABC123");
-    expect(getMyMeetupCode({ ...meetup, isJoined: true })).toBe("ABC123");
+    expect(getMyMeetupCode({ ...meetup, isJoined: true })).toBeNull();
     expect(getMyMeetupCode({ ...meetup, isJoined: true, codigo: " " })).toBeNull();
   });
 });

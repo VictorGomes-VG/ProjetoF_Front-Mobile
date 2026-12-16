@@ -36,6 +36,7 @@ export type Encontro = {
 };
 
 export type NovoEncontroInput = {
+  attendanceWord: string;
   isPrivate?: boolean;
   pinEmoji?: string;
   timeZoneId?: string;

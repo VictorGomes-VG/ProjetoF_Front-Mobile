@@ -43,6 +43,7 @@ async function fill(name: string, value: string) {
 
 async function addRequiredDetails() {
   await fill("Título", "Café em Pinheiros");
+  await fill("Palavra do encontro", "amizade");
   await fill("Descrição", "Vamos conhecer um café novo.");
   await press("Selecionar no mapa");
   await press("Confirmar local");
@@ -81,7 +82,7 @@ test("preview is read-only, supports returning to edit and publishes only on con
   expect(content(screen.root)).toContain("Encontro no café");
   await press("Publicar encontro");
   expect(addEncontro).toHaveBeenCalledTimes(1);
-  expect(addEncontro).toHaveBeenCalledWith(expect.objectContaining({ titulo: "Encontro no café", isPrivate: true, preco: "pago", capacidade: 4, participantes: 1, cidade: "São Paulo" }));
+  expect(addEncontro).toHaveBeenCalledWith(expect.objectContaining({ titulo: "Encontro no café", attendanceWord: "amizade", isPrivate: true, preco: "pago", capacidade: 4, participantes: 1, cidade: "São Paulo" }));
   expect(content(screen.root)).toContain("Encontro publicado");
 });
 

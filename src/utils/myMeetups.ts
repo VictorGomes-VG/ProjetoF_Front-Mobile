@@ -26,5 +26,5 @@ export function splitMyMeetups(items: MeuEncontro[], now = new Date()) {
 }
 
 export function getMyMeetupCode(item: Encontro) {
-  return item.isOwner || item.isJoined ? item.codigo?.trim() || null : null;
+  return item.isOwner ? item.codigo?.trim() || null : null;
 }

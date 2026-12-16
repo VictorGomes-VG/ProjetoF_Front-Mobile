@@ -18,7 +18,7 @@ import { friendsZoneTheme, useThemeSettings } from "../theme";
 import { googleMapsDirectionsUrl } from "../../src/utils/directions";
 import { groupMapPoints } from "../../src/utils/mapClusters";
 import { mapActionOrder, meetupDateLabel } from "../../src/utils/mapMeetupPresentation";
-import type { Region } from "react-native-maps";
+import type { MapStyleElement, Region } from "react-native-maps";
 
 type TipoFiltro = "todos" | EncontroTipo;
 type PrecoFiltro = "todos" | EncontroPreco;
@@ -27,13 +27,9 @@ type CalendarTarget = "inicio" | "fim";
 const tipos: TipoFiltro[] = ["todos", "cafe", "esporte", "games", "musica", "networking"];
 const precos: PrecoFiltro[] = ["todos", "gratis", "pago"];
 const distanceOptionsKm = [2, 5, 10, 20, 50];
-const friendMapStyle = [
-  { featureType: "landscape", elementType: "geometry", stylers: [{ color: "#f6f8f2" }] },
-  { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#dceecf" }] },
-  { featureType: "road", elementType: "geometry", stylers: [{ color: "#ffffff" }] },
-  { featureType: "water", elementType: "geometry", stylers: [{ color: "#cce8e4" }] },
-  { featureType: "poi.business", stylers: [{ visibility: "off" }] },
-];
+// A no-op JSON style keeps Google Maps' default light palette on Android,
+// even when the device is using the dark system theme.
+const googleMapsLightStyle: MapStyleElement[] = [];
 const weekDays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sab"];
 
 const labelsTipo: Record<TipoFiltro, string> = {
@@ -273,7 +269,7 @@ export default function Buscar() {
         ref={map}
         onMapReady={() => setMapReady(true)}
         onRegionChangeComplete={setMapRegion}
-        customMapStyle={Platform.OS === "android" ? friendMapStyle : undefined}
+        customMapStyle={Platform.OS === "android" ? googleMapsLightStyle : undefined}
         style={StyleSheet.absoluteFill}
         initialRegion={{
           latitude: -23.5505,
@@ -311,7 +307,9 @@ export default function Buscar() {
             if (samePoint || Math.max(mapRegion.latitudeDelta, mapRegion.longitudeDelta) < 0.001) setClusterItems(grupo.items);
             else map.current?.animateToRegion({ latitude: grupo.latitude, longitude: grupo.longitude, latitudeDelta: Math.max(mapRegion.latitudeDelta * 0.35, 0.0005), longitudeDelta: Math.max(mapRegion.longitudeDelta * 0.35, 0.0005) });
           }}>
-            <View style={styles.clusterPin}><Text style={styles.clusterPinText} accessibilityLabel={`${grupo.items.length} encontros próximos`}>{grupo.items.length}</Text></View>
+            <View style={styles.pinWrap}>
+              <View style={styles.clusterPin}><Text style={styles.clusterPinText} accessibilityLabel={`${grupo.items.length} encontros próximos`}>{grupo.items.length}</Text></View>
+            </View>
           </Marker>
         ))}
       </MapView>
@@ -332,7 +330,7 @@ export default function Buscar() {
           </View>
           {buscaAberta ? <View style={styles.discoveryPanel}><DiscoveryControls /></View> : null}
           <View style={styles.periodBar}>
-            <ScrollView horizontal accessibilityLabel="Filtrar o mapa por data" showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.periodOptions}>
+            <ScrollView horizontal accessibilityLabel="Filtrar o mapa por data" showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.filterScroll} contentContainerStyle={styles.periodOptions}>
               {discoveryPeriods.map(({ value, label }) => {
                 const selected = !hasCustomDates && periodoFiltro === value;
                 return (
@@ -343,7 +341,7 @@ export default function Buscar() {
               })}
             </ScrollView>
           </View>
-          <ScrollView horizontal accessibilityLabel="Filtrar o mapa por categoria" showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.quickFilters}>
+          <ScrollView horizontal accessibilityLabel="Filtrar o mapa por categoria" showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.filterScroll} contentContainerStyle={styles.quickFilters}>
             {tipos.map((tipo) => <Pressable key={tipo} accessibilityRole="button" accessibilityState={{ selected: tipoFiltro === tipo }} onPress={() => setTipoFiltro(tipo)} style={[styles.quickChip, tipoFiltro === tipo && styles.categoryChipActive]}><Text style={[styles.quickChipText, tipoFiltro === tipo && styles.categoryChipTextActive]}>{labelsTipo[tipo]}</Text></Pressable>)}
             <Pressable accessibilityRole="button" accessibilityState={{ selected: distanciaMaxKm === 10 }} onPress={() => { if (distanciaMaxKm === 10) { setDistanciaMaxKm(null); return; } if (!userLocation) { Alert.alert("Localização indisponível", "Ative a localização para filtrar por distância."); return; } setDistanciaMaxKm(10); }} style={[styles.quickChip, distanciaMaxKm === 10 && styles.categoryChipActive]}><Text style={[styles.quickChipText, distanciaMaxKm === 10 && styles.categoryChipTextActive]}>Até 10 km</Text></Pressable>
           </ScrollView>
@@ -617,13 +615,14 @@ function createStyles() {
   mapBrandTitle: { color: "#FCFFF8", fontSize: 14, fontWeight: "900", letterSpacing: -0.35 },
   mapBrandDot: { color: "#D3F26D" },
   filterBody: { flexGrow: 0, flexShrink: 1 },
-  mapSearchBar: { marginHorizontal: 16, minHeight: 53, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, borderRadius: 28, backgroundColor: friendsZoneTheme.colors.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 4, ...friendsZoneTheme.shadows.card },
+  mapSearchBar: { marginHorizontal: 16, height: 54, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, borderRadius: 28, backgroundColor: friendsZoneTheme.colors.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 4, ...friendsZoneTheme.shadows.card },
   searchIconButton: { width: 46, height: 48, alignItems: "center", justifyContent: "center" },
-  mapSearchPrompt: { flex: 1, justifyContent: "center", height: "100%" },
+  mapSearchPrompt: { flex: 1, justifyContent: "center", alignSelf: "stretch" },
   mapSearchPlaceholder: { color: friendsZoneTheme.colors.textMuted, fontSize: 15 },
-  mapSearchInput: { flex: 1, height: "100%", fontSize: 15, color: friendsZoneTheme.colors.text },
+  mapSearchInput: { flex: 1, alignSelf: "stretch", fontSize: 15, color: friendsZoneTheme.colors.text },
   discoveryPanel: { marginHorizontal: 16, borderRadius: 22, ...friendsZoneTheme.shadows.card },
   periodBar: { marginHorizontal: 16, alignSelf: "center", maxWidth: "94%", backgroundColor: friendsZoneTheme.colors.surface, borderRadius: 24, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, ...friendsZoneTheme.shadows.card },
+  filterScroll: { flexGrow: 0, height: 50 },
   periodOptions: { paddingHorizontal: 3, paddingVertical: 2, gap: 2 },
   periodChip: { minHeight: 44, borderRadius: 22, paddingHorizontal: 10, paddingVertical: 7, justifyContent: "center" },
   categoryChipActive: { backgroundColor: friendsZoneTheme.colors.secondarySoft, borderColor: friendsZoneTheme.colors.secondary },
@@ -633,8 +632,8 @@ function createStyles() {
   quickChipActive: { backgroundColor: friendsZoneTheme.colors.action },
   quickChipText: { fontSize: 13, fontWeight: "600", color: friendsZoneTheme.colors.text },
   quickChipTextActive: { color: friendsZoneTheme.colors.onAction },
-  clusterPin: { minWidth: 44, height: 44, paddingHorizontal: 8, borderRadius: 22, backgroundColor: friendsZoneTheme.colors.primary, borderWidth: 3, borderColor: friendsZoneTheme.colors.action, alignItems: "center", justifyContent: "center" },
-  clusterPinText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
+  clusterPin: { width: 30, height: 30, borderRadius: 15, backgroundColor: friendsZoneTheme.colors.primary, borderWidth: 2, borderColor: friendsZoneTheme.colors.action, alignItems: "center", justifyContent: "center" },
+  clusterPinText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800", includeFontPadding: false },
   clusterItem: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
   loadedNotice: { marginHorizontal: 20, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: friendsZoneTheme.colors.surface },
   mapNotice: { marginHorizontal: 16, borderRadius: 16, paddingLeft: 10, paddingRight: 6, paddingVertical: 4, backgroundColor: friendsZoneTheme.colors.surface, flexDirection: "row", alignItems: "center", gap: 7, borderWidth: 1, borderColor: friendsZoneTheme.colors.border },

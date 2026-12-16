@@ -6,6 +6,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { fetchMyEvents } from "../services/friendZoneApi";
 import FloatingCreateButton from "../components/FloatingCreateButton";
+import AttendanceConfirmation from "../components/AttendanceConfirmation";
 import { friendsZoneTheme as theme, useThemeSettings } from "../theme";
 import { useAuthSession } from "../data/authStore";
 import { useUnreadNotices } from "../hooks/useUnreadNotices";
@@ -34,6 +35,12 @@ function describeStatus(item: MeuEncontro) {
 
 function openDetails(item: MeuEncontro) {
   router.push({ pathname: "/detalhes", params: { id: item.id } });
+}
+
+function isEventToday(date: string, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const get = (type: string) => parts.find((p) => p.type === type)?.value;
+  return date === `${get("year")}-${get("month")}-${get("day")}`;
 }
 
 export default function MeusEncontros() {
@@ -196,7 +203,7 @@ function Calendar({ items, styles }: { items: MeuEncontro[]; styles: Styles }) {
       </View>
     </View>
     <Text accessibilityRole="header" style={styles.sectionTitle}>{tituloDia}</Text>
-    {encontrosDoDia.length ? encontrosDoDia.map((item) => <MeetupRow item={item} key={item.id} styles={styles} />) :
+    {encontrosDoDia.length ? encontrosDoDia.map((item) => <View key={item.id}><MeetupRow item={item} styles={styles} />{item.status === "Confirmado" && item.state !== "cancelled" && isEventToday(item.data, item.timeZoneId ?? "America/Sao_Paulo") && <AttendanceConfirmation eventId={item.id} />}</View>) :
       <View style={styles.empty}><Text style={styles.emptyTitle}>Nada marcado neste dia</Text><Text style={styles.emptyText}>Escolha outra data no calendário.</Text></View>}
   </>;
 }
