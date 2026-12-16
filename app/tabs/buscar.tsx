@@ -8,6 +8,8 @@ import { loadDiscovery, useDiscovery } from "../data/discoveryStore";
 import DiscoveryControls from "../components/DiscoveryControls";
 import ScalePressable from "../components/ScalePressable";
 import { useEntranceAnimation } from "../hooks/useEntranceAnimation";
+import { useDiscoveryClock } from "../hooks/useDiscoveryClock";
+import { discoveryDateRange, discoveryPeriods, localDateKey, matchesDiscoveryDate } from "../../src/utils/discoveryPeriod";
 import { resetDiscoveryFilters, useDiscoveryFilter } from "../data/discoveryFilters";
 import { type Encontro, type EncontroPreco, type EncontroTipo } from "../data/mockEncontros";
 import { useUserLocation } from "../hooks/useUserLocation";
@@ -22,7 +24,7 @@ type TipoFiltro = "todos" | EncontroTipo;
 type PrecoFiltro = "todos" | EncontroPreco;
 type CalendarTarget = "inicio" | "fim";
 
-const tipos: TipoFiltro[] = ["todos", "esporte", "networking", "games", "musica", "cafe"];
+const tipos: TipoFiltro[] = ["todos", "cafe", "esporte", "games", "musica", "networking"];
 const precos: PrecoFiltro[] = ["todos", "gratis", "pago"];
 const distanceOptionsKm = [2, 5, 10, 20, 50];
 const friendMapStyle = [
@@ -56,13 +58,6 @@ const corPorTipo: Record<EncontroTipo, string> = {
   musica: "#F97316",
   cafe: "#A56C43",
 };
-
-function formatIsoDate(date: Date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 function parseIsoDate(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -117,6 +112,8 @@ export default function Buscar() {
   const [apenasComVaga, setApenasComVaga] = useDiscoveryFilter("apenasComVaga");
   const [comunidadeFiltro, setComunidadeFiltro] = useDiscoveryFilter("comunidadeFiltro");
   const [cidadeFiltro, setCidadeFiltro] = useDiscoveryFilter("cidadeFiltro");
+  const [periodoFiltro, setPeriodoFiltro] = useDiscoveryFilter("periodoFiltro");
+  const discoveryNow = useDiscoveryClock();
   const [dataInicioFiltro, setDataInicioFiltro] = useDiscoveryFilter("dataInicioFiltro");
   const [dataFimFiltro, setDataFimFiltro] = useDiscoveryFilter("dataFimFiltro");
   const [distanciaMaxKm, setDistanciaMaxKm] = useDiscoveryFilter("distanciaMaxKm");
@@ -163,7 +160,11 @@ export default function Buscar() {
 
   const encontrosFiltrados = useMemo(() => {
     const texto = busca.trim().toLowerCase();
+    const range = periodoFiltro === "upcoming"
+      ? { from: dataInicioFiltro, to: dataFimFiltro }
+      : discoveryDateRange(periodoFiltro, discoveryNow);
     return encontros.filter((encontro) => {
+      if (!matchesDiscoveryDate(encontro, discoveryNow, range)) return false;
       const matchTipo = tipoFiltro === "todos" || encontro.tipo === tipoFiltro;
       const matchPreco = precoFiltro === "todos" || encontro.preco === precoFiltro;
       const matchComunidade =
@@ -174,9 +175,6 @@ export default function Buscar() {
         !cidadeBusca ||
         encontro.cidade.toLowerCase().includes(cidadeBusca) ||
         encontro.bairro.toLowerCase().includes(cidadeBusca);
-      const matchDataInicio = !dataInicioFiltro || encontro.data >= dataInicioFiltro;
-      const matchDataFim = !dataFimFiltro || encontro.data <= dataFimFiltro;
-      if (encontro.state === "cancelled" || encontro.state === "started" || (encontro.startsAtUtc && Date.parse(encontro.startsAtUtc) <= Date.now())) return false;
       const distanciaEvento = userLocation ? distanceInKm(userLocation, {
         latitude: encontro.latitude,
         longitude: encontro.longitude,
@@ -194,8 +192,6 @@ export default function Buscar() {
         matchPreco &&
         matchComunidade &&
         matchCidade &&
-        matchDataInicio &&
-        matchDataFim &&
         matchDistancia &&
         matchBusca &&
         matchVaga
@@ -208,8 +204,10 @@ export default function Buscar() {
     comunidadeFiltro,
     dataFimFiltro,
     dataInicioFiltro,
+    discoveryNow,
     distanciaMaxKm,
     encontros,
+    periodoFiltro,
     precoFiltro,
     tipoFiltro,
     userLocation,
@@ -228,14 +226,15 @@ export default function Buscar() {
     catch { Alert.alert("Não foi possível abrir o Google Maps", "Verifique se há um navegador disponível no aparelho."); }
   }
 
+  const hasCustomDates = Boolean(dataInicioFiltro || dataFimFiltro);
+  const hasMoreResults = discovery.page < discovery.totalPages;
   const totalFiltrosAtivos =
     (tipoFiltro !== "todos" ? 1 : 0) +
     (precoFiltro !== "todos" ? 1 : 0) +
     (apenasComVaga ? 1 : 0) +
     (comunidadeFiltro.length > 0 ? 1 : 0) +
     (cidadeFiltro.trim() ? 1 : 0) +
-    (dataInicioFiltro ? 1 : 0) +
-    (dataFimFiltro ? 1 : 0) +
+    (periodoFiltro !== "upcoming" || dataInicioFiltro || dataFimFiltro ? 1 : 0) +
     (distanciaMaxKm !== null ? 1 : 0);
 
   const openCalendar = (target: CalendarTarget) => {
@@ -248,7 +247,7 @@ export default function Buscar() {
 
   const pickDate = (day: number) => {
     const selected = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day);
-    const iso = formatIsoDate(selected);
+    const iso = localDateKey(selected);
     if (calendarTarget === "inicio") {
       setDataInicioFiltro(iso);
     } else {
@@ -332,12 +331,23 @@ export default function Buscar() {
             <Pressable accessibilityRole="button" accessibilityLabel="Abrir filtros" onPress={() => setModalFiltroAberto(true)} style={styles.searchIconButton}><Ionicons name="options-outline" size={22} color={friendsZoneTheme.colors.text} />{totalFiltrosAtivos > 0 ? <View style={styles.searchIndicator} /> : null}</Pressable>
           </View>
           {buscaAberta ? <View style={styles.discoveryPanel}><DiscoveryControls /></View> : null}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.quickFilters}>
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: dataInicioFiltro === formatIsoDate(new Date()) && dataFimFiltro === formatIsoDate(new Date()) }} onPress={() => { const hoje = formatIsoDate(new Date()); if (dataInicioFiltro === hoje && dataFimFiltro === hoje) { setDataInicioFiltro(""); setDataFimFiltro(""); } else { setDataInicioFiltro(hoje); setDataFimFiltro(hoje); } }} style={[styles.quickChip, dataInicioFiltro === formatIsoDate(new Date()) && dataFimFiltro === formatIsoDate(new Date()) && styles.quickChipActive]}><Text style={[styles.quickChipText, dataInicioFiltro === formatIsoDate(new Date()) && dataFimFiltro === formatIsoDate(new Date()) && styles.quickChipTextActive]}>Hoje</Text></Pressable>
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: distanciaMaxKm === 10 }} onPress={() => { if (distanciaMaxKm === 10) { setDistanciaMaxKm(null); return; } if (!userLocation) { Alert.alert("Localização indisponível", "Ative a localização para filtrar por distância."); return; } setDistanciaMaxKm(10); }} style={[styles.quickChip, distanciaMaxKm === 10 && styles.quickChipActive]}><Text style={[styles.quickChipText, distanciaMaxKm === 10 && styles.quickChipTextActive]}>Até 10 km</Text></Pressable>
-            {tipos.map((tipo) => <Pressable key={tipo} accessibilityRole="button" accessibilityState={{ selected: tipoFiltro === tipo }} onPress={() => setTipoFiltro(tipo)} style={[styles.quickChip, tipoFiltro === tipo && styles.quickChipActive]}><Text style={[styles.quickChipText, tipoFiltro === tipo && styles.quickChipTextActive]}>{labelsTipo[tipo]}</Text></Pressable>)}
+          <View style={styles.periodBar}>
+            <ScrollView horizontal accessibilityLabel="Filtrar o mapa por data" showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.periodOptions}>
+              {discoveryPeriods.map(({ value, label }) => {
+                const selected = !hasCustomDates && periodoFiltro === value;
+                return (
+                  <ScalePressable key={value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setPeriodoFiltro(value)} style={[styles.periodChip, selected && styles.quickChipActive]}>
+                    <Text style={[styles.quickChipText, selected && styles.quickChipTextActive]}>{label}</Text>
+                  </ScalePressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+          <ScrollView horizontal accessibilityLabel="Filtrar o mapa por categoria" showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.quickFilters}>
+            {tipos.map((tipo) => <Pressable key={tipo} accessibilityRole="button" accessibilityState={{ selected: tipoFiltro === tipo }} onPress={() => setTipoFiltro(tipo)} style={[styles.quickChip, tipoFiltro === tipo && styles.categoryChipActive]}><Text style={[styles.quickChipText, tipoFiltro === tipo && styles.categoryChipTextActive]}>{labelsTipo[tipo]}</Text></Pressable>)}
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: distanciaMaxKm === 10 }} onPress={() => { if (distanciaMaxKm === 10) { setDistanciaMaxKm(null); return; } if (!userLocation) { Alert.alert("Localização indisponível", "Ative a localização para filtrar por distância."); return; } setDistanciaMaxKm(10); }} style={[styles.quickChip, distanciaMaxKm === 10 && styles.categoryChipActive]}><Text style={[styles.quickChipText, distanciaMaxKm === 10 && styles.categoryChipTextActive]}>Até 10 km</Text></Pressable>
           </ScrollView>
-          {discovery.initialized && discovery.page < discovery.totalPages ? <Pressable accessibilityRole="button" onPress={() => void loadDiscovery(true)} style={styles.loadedNotice}><Text style={styles.loadedNoticeText}>{`${encontros.length} de ${discovery.totalItems} encontros carregados · ${discovery.loading ? "Carregando..." : "Carregar mais"}`}</Text></Pressable> : null}
+          {discovery.initialized && hasMoreResults ? <Pressable accessibilityRole="button" disabled={discovery.loading} onPress={() => void loadDiscovery(true)} style={styles.loadedNotice}><Text style={styles.loadedNoticeText}>{`${encontros.length} de ${discovery.totalItems} encontros carregados · ${discovery.loading ? "Carregando..." : "Carregar mais"}`}</Text></Pressable> : null}
           {!buscaAberta && discovery.error ? (
             <View style={styles.mapNotice}>
               <Ionicons name="cloud-offline-outline" size={20} color={friendsZoneTheme.colors.textMuted} />
@@ -354,7 +364,7 @@ export default function Buscar() {
             ) : (
               <View style={styles.mapNotice}>
                 <Ionicons name="map-outline" size={20} color={friendsZoneTheme.colors.textMuted} />
-                <Text accessibilityLiveRegion="polite" style={styles.noticeCopy}>{totalFiltrosAtivos > 0 || busca.trim() ? "Nada com esses filtros." : "Nenhum encontro por aqui ainda."}</Text>
+                <Text accessibilityLiveRegion="polite" style={styles.noticeCopy}>{hasMoreResults ? "Nenhum resultado nos encontros carregados." : totalFiltrosAtivos > 0 || busca.trim() ? "Nada com esses filtros." : "Nenhum encontro por aqui ainda."}</Text>
                 <Pressable accessibilityRole="button" onPress={() => {
                   if (totalFiltrosAtivos > 0 || busca.trim()) { resetDiscoveryFilters(); setBusca(""); }
                   else setBuscaAberta(true);
@@ -574,7 +584,7 @@ export default function Buscar() {
                 if (!day) {
                   return <View key={`empty-${idx}`} style={styles.dayCell} />;
                 }
-                const iso = formatIsoDate(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day));
+                const iso = localDateKey(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day));
                 const selectedIso = calendarTarget === "inicio" ? dataInicioFiltro : dataFimFiltro;
                 const selected = iso === selectedIso;
                 return (
@@ -613,8 +623,13 @@ function createStyles() {
   mapSearchPlaceholder: { color: friendsZoneTheme.colors.textMuted, fontSize: 15 },
   mapSearchInput: { flex: 1, height: "100%", fontSize: 15, color: friendsZoneTheme.colors.text },
   discoveryPanel: { marginHorizontal: 16, borderRadius: 22, ...friendsZoneTheme.shadows.card },
+  periodBar: { marginHorizontal: 16, alignSelf: "center", maxWidth: "94%", backgroundColor: friendsZoneTheme.colors.surface, borderRadius: 24, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, ...friendsZoneTheme.shadows.card },
+  periodOptions: { paddingHorizontal: 3, paddingVertical: 2, gap: 2 },
+  periodChip: { minHeight: 44, borderRadius: 22, paddingHorizontal: 10, paddingVertical: 7, justifyContent: "center" },
+  categoryChipActive: { backgroundColor: friendsZoneTheme.colors.secondarySoft, borderColor: friendsZoneTheme.colors.secondary },
+  categoryChipTextActive: { color: friendsZoneTheme.colors.secondary },
   quickFilters: { paddingHorizontal: 16, gap: 8, paddingBottom: 4 },
-  quickChip: { backgroundColor: friendsZoneTheme.colors.surface, paddingHorizontal: 15, minHeight: 44, borderRadius: 22, justifyContent: "center", ...friendsZoneTheme.shadows.card },
+  quickChip: { backgroundColor: friendsZoneTheme.colors.surface, paddingHorizontal: 14, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, justifyContent: "center", ...friendsZoneTheme.shadows.card },
   quickChipActive: { backgroundColor: friendsZoneTheme.colors.action },
   quickChipText: { fontSize: 13, fontWeight: "600", color: friendsZoneTheme.colors.text },
   quickChipTextActive: { color: friendsZoneTheme.colors.onAction },
