@@ -28,10 +28,18 @@ const tipos: TipoFiltro[] = ["todos", "cafe", "esporte", "games", "musica", "net
 const precos: PrecoFiltro[] = ["todos", "gratis", "pago"];
 const distanceOptionsKm = [2, 5, 10, 20, 50];
 const friendMapStyle = [
+  { elementType: "geometry", stylers: [{ color: "#f6f8f2" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#53635a" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#f6f8f2" }] },
   { featureType: "landscape", elementType: "geometry", stylers: [{ color: "#f6f8f2" }] },
+  { featureType: "poi", elementType: "geometry", stylers: [{ color: "#e9efe4" }] },
   { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#dceecf" }] },
   { featureType: "road", elementType: "geometry", stylers: [{ color: "#ffffff" }] },
+  { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#dce3dc" }] },
+  { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#65736a" }] },
+  { featureType: "transit", elementType: "geometry", stylers: [{ color: "#e6ece7" }] },
   { featureType: "water", elementType: "geometry", stylers: [{ color: "#cce8e4" }] },
+  { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#598984" }] },
   { featureType: "poi.business", stylers: [{ visibility: "off" }] },
 ];
 const weekDays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sab"];
