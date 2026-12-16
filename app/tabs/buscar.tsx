@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, Image, Linking, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Alert, Animated, Image, Linking, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import MapView, { Marker } from "../../src/components/AppMap";
@@ -18,7 +18,7 @@ import { friendsZoneTheme, useThemeSettings } from "../theme";
 import { googleMapsDirectionsUrl } from "../../src/utils/directions";
 import { groupMapPoints } from "../../src/utils/mapClusters";
 import { mapActionOrder, meetupDateLabel } from "../../src/utils/mapMeetupPresentation";
-import type { Region } from "react-native-maps";
+import type { MapStyleElement, Region } from "react-native-maps";
 
 type TipoFiltro = "todos" | EncontroTipo;
 type PrecoFiltro = "todos" | EncontroPreco;
@@ -27,6 +27,9 @@ type CalendarTarget = "inicio" | "fim";
 const tipos: TipoFiltro[] = ["todos", "cafe", "esporte", "games", "musica", "networking"];
 const precos: PrecoFiltro[] = ["todos", "gratis", "pago"];
 const distanceOptionsKm = [2, 5, 10, 20, 50];
+// A no-op JSON style keeps Google Maps' default light palette on Android,
+// even when the device is using the dark system theme.
+const googleMapsLightStyle: MapStyleElement[] = [];
 const weekDays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sab"];
 
 const labelsTipo: Record<TipoFiltro, string> = {
@@ -266,6 +269,7 @@ export default function Buscar() {
         ref={map}
         onMapReady={() => setMapReady(true)}
         onRegionChangeComplete={setMapRegion}
+        customMapStyle={Platform.OS === "android" ? googleMapsLightStyle : undefined}
         style={StyleSheet.absoluteFill}
         initialRegion={{
           latitude: -23.5505,
