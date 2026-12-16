@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useDiscovery } from "../data/discoveryStore";
 import DiscoveryControls from "../components/DiscoveryControls";
-import { useDiscoveryFilter } from "../data/discoveryFilters";
+import { useDiscoveryClock } from "../hooks/useDiscoveryClock";
+import { discoveryDateRange, localDateKey, matchesDiscoveryDate, discoveryPeriods } from "../../src/utils/discoveryPeriod";
+import { resetDiscoveryFilters, useDiscoveryFilter } from "../data/discoveryFilters";
 import { type Encontro, type EncontroPreco, type EncontroTipo } from "../data/mockEncontros";
 import FloatingCreateButton from "../components/FloatingCreateButton";
 import SkeletonBlock from "../components/SkeletonBlock";
@@ -13,7 +15,8 @@ import ScalePressable from "../components/ScalePressable";
 import AvaliacaoInfo, { getMedalhaAvaliacao } from "../components/AvaliacaoInfo";
 import { useUserLocation } from "../hooks/useUserLocation";
 import { useEntranceAnimation } from "../hooks/useEntranceAnimation";
-import { friendsZoneTheme } from "../theme";
+import { friendsZoneTheme, useThemeSettings } from "../theme";
+import { MeetupHero } from "../../src/components/MeetupHero";
 
 type TipoFiltro = "todos" | EncontroTipo;
 type PrecoFiltro = "todos" | EncontroPreco;
@@ -22,11 +25,15 @@ const labelTipo: Record<EncontroTipo, string> = {
   esporte: "Esporte",
   networking: "Networking",
   games: "Games",
-  musica: "Musica",
-  cafe: "Cafe",
+  musica: "Música",
+  cafe: "Café",
 };
 
-const tipos: TipoFiltro[] = ["todos", "esporte", "networking", "games", "musica", "cafe"];
+const tipos: TipoFiltro[] = ["todos", "cafe", "esporte", "games", "musica", "networking"];
+const categoryIcons: Record<TipoFiltro, keyof typeof Ionicons.glyphMap> = {
+  todos: "apps-outline", esporte: "football-outline", networking: "people-outline",
+  games: "game-controller-outline", musica: "musical-notes-outline", cafe: "cafe-outline",
+};
 const precos: PrecoFiltro[] = ["todos", "gratis", "pago"];
 
 const labelTipoFiltro: Record<TipoFiltro, string> = {
@@ -34,13 +41,13 @@ const labelTipoFiltro: Record<TipoFiltro, string> = {
   esporte: "Esporte",
   networking: "Networking",
   games: "Games",
-  musica: "Musica",
-  cafe: "Cafe",
+  musica: "Música",
+  cafe: "Café",
 };
 
 const labelPrecoFiltro: Record<PrecoFiltro, string> = {
-  todos: "Qualquer preco",
-  gratis: "Gratis",
+  todos: "Qualquer preço",
+  gratis: "Grátis",
   pago: "Pago",
 };
 
@@ -49,13 +56,6 @@ const distanceOptionsKm = [2, 5, 10, 20, 50];
 type CalendarTarget = "inicio" | "fim";
 
 const weekDays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sab"];
-
-function formatIsoDate(date: Date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 function parseIsoDate(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -97,8 +97,11 @@ const imageByTipo: Record<EncontroTipo, string> = {
 };
 
 function CardEncontro({ item, index }: { item: Encontro; index: number }) {
+  const styles = createStyles();
   const vagasRestantes = item.capacidade - item.participantes;
-  const statusVaga = vagasRestantes > 0 ? `${vagasRestantes} vagas` : "Lotado";
+  const statusVaga = vagasRestantes > 0 ? `${vagasRestantes} ${vagasRestantes === 1 ? "vaga" : "vagas"}` : "Lotado";
+  const [year, month, day] = item.data.split("-");
+  const dateParts = year && month && day ? `${day}/${month}` : item.data;
   const medalha = getMedalhaAvaliacao(item.nota, item.totalAvaliacoes);
   const entrance = useEntranceAnimation({ delay: 80 + index * 70, distance: 22, scaleFrom: 0.985 });
 
@@ -106,6 +109,8 @@ function CardEncontro({ item, index }: { item: Encontro; index: number }) {
     <Animated.View style={entrance}>
       <ScalePressable
         style={styles.card}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.titulo}, ${item.bairro}, ${dateParts} às ${item.hora}, ${statusVaga}`}
         onPress={() =>
           router.push({
             pathname: "/detalhes",
@@ -119,26 +124,23 @@ function CardEncontro({ item, index }: { item: Encontro; index: number }) {
         }
         pressedScale={0.985}
       >
-        <Image source={{ uri: item.imagemUrl?.startsWith("http") ? item.imagemUrl : imageByTipo[item.tipo] }} style={styles.image} />
+        <View style={styles.imageWrap}><Image accessible={false} source={{ uri: item.imagemUrl?.startsWith("http") ? item.imagemUrl : imageByTipo[item.tipo] }} style={styles.image} /><View style={styles.imageBadge}><Ionicons name={categoryIcons[item.tipo]} size={13} color="#153728" /><Text style={styles.imageBadgeText}>{labelTipo[item.tipo]}</Text></View></View>
         <View style={styles.cardBody}>
           <View style={styles.badgeRow}>
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{labelTipo[item.tipo]}</Text>
-            </View>
             <View style={[styles.badge, item.preco === "gratis" ? styles.badgeFree : styles.badgePaid]}>
               <Text style={[styles.badgeText, item.preco === "gratis" ? styles.badgeFreeText : styles.badgePaidText]}>
-                {item.preco === "gratis" ? "Gratis" : "Pago"}
+                {item.preco === "gratis" ? "Grátis" : "Pago"}
               </Text>
             </View>
           </View>
-          <View style={styles.ratingRow}>
+          {item.totalAvaliacoes > 0 && <View style={styles.ratingRow}>
             <AvaliacaoInfo nota={item.nota} totalAvaliacoes={item.totalAvaliacoes} />
             {medalha && (
               <View style={styles.medalhaChip}>
                 <Text style={styles.medalhaText}>{medalha}</Text>
               </View>
             )}
-          </View>
+          </View>}
 
           <Text style={styles.title}>{item.titulo}</Text>
           <Text style={styles.description} numberOfLines={2}>
@@ -153,14 +155,14 @@ function CardEncontro({ item, index }: { item: Encontro; index: number }) {
           </View>
 
           <View style={styles.infoRow}>
-            <Ionicons name="location-outline" size={14} color="#64748B" />
+            <Ionicons name="location-outline" size={14} color={friendsZoneTheme.colors.textMuted} />
             <Text style={styles.infoText}>{item.bairro}</Text>
-            <Ionicons name="time-outline" size={14} color="#64748B" />
-            <Text style={styles.infoText}>{`${item.data} | ${item.hora}`}</Text>
+            <Ionicons name="time-outline" size={14} color={friendsZoneTheme.colors.textMuted} />
+            <Text style={styles.infoText}>{`${dateParts} às ${item.hora}`}</Text>
           </View>
 
           <View style={styles.footerRow}>
-            <Text style={styles.hostText}>{`Friend: ${item.anfitriao}`}</Text>
+            <Text style={styles.hostText}>{`Com ${item.anfitriao}`}</Text>
             <Text style={[styles.vagaText, vagasRestantes <= 2 && styles.vagaTextUrgente]}>{statusVaga}</Text>
           </View>
         </View>
@@ -170,11 +172,14 @@ function CardEncontro({ item, index }: { item: Encontro; index: number }) {
 }
 
 export default function Home() {
+  useThemeSettings();
+  const styles = createStyles();
+  const list = useRef<FlatList<Encontro>>(null);
   const headerAnimation = useEntranceAnimation({ delay: 40, distance: 20, scaleFrom: 0.995 });
   const discovery = useDiscovery();
   const encontros = discovery.items;
   const encontrosStatus = { error: discovery.error, isLoading: discovery.loading, isInitialized: discovery.initialized };
-  const { location: userLocation, isLoading: locationLoading, error: locationError } = useUserLocation();
+  const { location: userLocation } = useUserLocation();
   const pageSize = 4;
   const [modalFiltroAberto, setModalFiltroAberto] = useState(false);
   const [tipoFiltro, setTipoFiltro] = useDiscoveryFilter("tipoFiltro");
@@ -182,6 +187,8 @@ export default function Home() {
   const [apenasComVaga, setApenasComVaga] = useDiscoveryFilter("apenasComVaga");
   const [comunidadeFiltro, setComunidadeFiltro] = useDiscoveryFilter("comunidadeFiltro");
   const [cidadeFiltro, setCidadeFiltro] = useDiscoveryFilter("cidadeFiltro");
+  const [periodoFiltro, setPeriodoFiltro] = useDiscoveryFilter("periodoFiltro");
+  const discoveryNow = useDiscoveryClock();
   const [dataInicioFiltro, setDataInicioFiltro] = useDiscoveryFilter("dataInicioFiltro");
   const [dataFimFiltro, setDataFimFiltro] = useDiscoveryFilter("dataFimFiltro");
   const [distanciaMaxKm, setDistanciaMaxKm] = useDiscoveryFilter("distanciaMaxKm");
@@ -203,7 +210,11 @@ export default function Home() {
   );
 
   const encontrosFiltrados = useMemo(() => {
+    const range = periodoFiltro === "upcoming"
+      ? { from: dataInicioFiltro, to: dataFimFiltro }
+      : discoveryDateRange(periodoFiltro, discoveryNow);
     return encontros.filter((encontro) => {
+      if (!matchesDiscoveryDate(encontro, discoveryNow, range)) return false;
       const okTipo = tipoFiltro === "todos" || encontro.tipo === tipoFiltro;
       const okPreco = precoFiltro === "todos" || encontro.preco === precoFiltro;
       const okVaga = !apenasComVaga || encontro.participantes < encontro.capacidade;
@@ -215,15 +226,12 @@ export default function Home() {
         !cidadeBusca ||
         encontro.cidade.toLowerCase().includes(cidadeBusca) ||
         encontro.bairro.toLowerCase().includes(cidadeBusca);
-      const okDataInicio = !dataInicioFiltro || encontro.data >= dataInicioFiltro;
-      const okDataFim = !dataFimFiltro || encontro.data <= dataFimFiltro;
-      if (encontro.state === "cancelled" || encontro.state === "started" || (encontro.startsAtUtc && Date.parse(encontro.startsAtUtc) <= Date.now())) return false;
       const distanciaEvento = userLocation ? distanceInKm(userLocation, {
         latitude: encontro.latitude,
         longitude: encontro.longitude,
       }) : null;
       const okDistancia = distanciaMaxKm === null || distanciaEvento === null || distanciaEvento <= distanciaMaxKm;
-      return okTipo && okPreco && okVaga && okComunidade && okCidade && okDataInicio && okDataFim && okDistancia;
+      return okTipo && okPreco && okVaga && okComunidade && okCidade && okDistancia;
     });
   }, [
     apenasComVaga,
@@ -231,8 +239,10 @@ export default function Home() {
     comunidadeFiltro,
     dataFimFiltro,
     dataInicioFiltro,
+    discoveryNow,
     distanciaMaxKm,
     encontros,
+    periodoFiltro,
     precoFiltro,
     tipoFiltro,
     userLocation,
@@ -246,7 +256,7 @@ export default function Home() {
 
   useEffect(() => {
     setPaginaAtual(1);
-  }, [tipoFiltro, precoFiltro, apenasComVaga, comunidadeFiltro, cidadeFiltro, dataInicioFiltro, dataFimFiltro, distanciaMaxKm]);
+  }, [tipoFiltro, precoFiltro, apenasComVaga, comunidadeFiltro, cidadeFiltro, dataInicioFiltro, dataFimFiltro, periodoFiltro, distanciaMaxKm]);
 
   useEffect(() => {
     if (paginaAtual > totalPaginas) {
@@ -260,9 +270,14 @@ export default function Home() {
     (apenasComVaga ? 1 : 0) +
     (comunidadeFiltro.length > 0 ? 1 : 0) +
     (cidadeFiltro.trim() ? 1 : 0) +
-    (dataInicioFiltro ? 1 : 0) +
-    (dataFimFiltro ? 1 : 0) +
+    (periodoFiltro !== "upcoming" || dataInicioFiltro || dataFimFiltro ? 1 : 0) +
     (distanciaMaxKm !== null ? 1 : 0);
+
+  const hasCustomDates = Boolean(dataInicioFiltro || dataFimFiltro);
+  const resultsTitle = hasCustomDates
+    ? "Rolês no período"
+    : discoveryPeriods.find(({ value }) => value === periodoFiltro)?.title;
+  const hasMoreResults = discovery.page < discovery.totalPages;
 
   const openCalendar = (target: CalendarTarget) => {
     setCalendarTarget(target);
@@ -274,7 +289,7 @@ export default function Home() {
 
   const pickDate = (day: number) => {
     const selected = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day);
-    const iso = formatIsoDate(selected);
+    const iso = localDateKey(selected);
     if (calendarTarget === "inicio") {
       setDataInicioFiltro(iso);
     } else {
@@ -300,51 +315,54 @@ export default function Home() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <Animated.View style={[styles.header, headerAnimation]}>
-        <View style={styles.headerCopy}>
-          <Text style={styles.eyebrow}>FriendsZone</Text>
-          <Text style={styles.heading}>Encontre sua turma</Text>
-          <Text style={styles.subheading}>Descubra encontros para compartilhar bons momentos.</Text>
-          <Text style={styles.locationHint}>
-            {locationLoading
-              ? "Obtendo sua localizacao..."
-              : userLocation
-                ? "Encontros próximos de você"
-                : locationError || "Localização indisponível. Busque por cidade."}
-          </Text>
-        </View>
-        <ScalePressable style={styles.filterButton} onPress={() => setModalFiltroAberto(true)} pressedScale={0.96}>
-          <Ionicons name="options-outline" size={16} color={friendsZoneTheme.colors.text} />
-          <Text style={styles.filterButtonText}>Filtro</Text>
-          {totalFiltrosAtivos > 0 && (
-            <View style={styles.filterBadge}>
-              <Text style={styles.filterBadgeText}>{totalFiltrosAtivos}</Text>
-            </View>
-          )}
-        </ScalePressable>
-      </Animated.View>
-
-      <View style={styles.discoveryWrap}><DiscoveryControls /></View>
-
-      {encontrosStatus.error ? (
-        <Animated.View style={[styles.statusBanner, headerAnimation]}>
-          <Ionicons
-            name="information-circle-outline"
-            size={16}
-            color={friendsZoneTheme.colors.secondary}
-          />
-          <Text style={styles.statusBannerText}>
-            {encontrosStatus.error}
-          </Text>
-        </Animated.View>
-      ) : null}
-
       <FlatList
+        ref={list}
         data={encontrosStatus.isLoading && !encontrosStatus.isInitialized ? [] : encontrosPaginados}
         keyExtractor={(item) => item.id}
         renderItem={({ item, index }) => <CardEncontro item={item} index={index} />}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={
+          <Animated.View style={[styles.listHeader, headerAnimation]}>
+            <View style={styles.topRow}>
+              <View style={styles.brandIcon}><Ionicons name="people" size={17} color="#153728" /></View>
+              <Text style={styles.wordmark}>friendszone<Text style={styles.wordmarkDot}>.</Text></Text>
+            </View>
+            <MeetupHero variant="discover" />
+            <DiscoveryControls compact />
+            <ScrollView horizontal accessibilityLabel="Filtrar por data" keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.periodRow}>
+              {discoveryPeriods.map(({ value, label }) => {
+                const selected = !hasCustomDates && periodoFiltro === value;
+                return (
+                  <ScalePressable key={value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setPeriodoFiltro(value)} style={[styles.periodChip, selected && styles.periodChipActive]}>
+                    <Text style={[styles.periodChipText, selected && styles.periodChipTextActive]}>{label}</Text>
+                  </ScalePressable>
+                );
+              })}
+            </ScrollView>
+            <ScrollView horizontal accessibilityLabel="Filtrar por categoria" keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+              {tipos.map((tipo) => {
+                const selected = tipoFiltro === tipo;
+                return <ScalePressable key={tipo} accessibilityRole="button" accessibilityLabel={labelTipoFiltro[tipo]} accessibilityState={{ selected }} onPress={() => setTipoFiltro(tipo)} style={[styles.categoryChip, selected && styles.categoryChipActive]}>
+                  <Ionicons name={categoryIcons[tipo]} size={16} color={selected ? friendsZoneTheme.colors.secondary : friendsZoneTheme.colors.textMuted} />
+                  <Text style={[styles.chipText, selected && styles.categoryChipTextActive]}>{labelTipoFiltro[tipo]}</Text>
+                </ScalePressable>;
+              })}
+            </ScrollView>
+            <View style={styles.resultsHeader}>
+              <View style={styles.headerCopy}>
+                <Text accessibilityRole="header" style={styles.heading}>{resultsTitle}</Text>
+                {encontrosStatus.isInitialized && !encontrosStatus.error && (!hasMoreResults || encontrosFiltrados.length > 0) && <Text accessibilityLiveRegion="polite" style={styles.subheading}>{encontrosFiltrados.length === 1 ? "1 encontro na lista" : `${encontrosFiltrados.length} encontros na lista`}</Text>}
+              </View>
+              <ScalePressable accessibilityRole="button" accessibilityLabel={totalFiltrosAtivos ? `Filtros, ${totalFiltrosAtivos} ativos` : "Filtros"} style={styles.filterButton} onPress={() => setModalFiltroAberto(true)}>
+                <Ionicons name="options-outline" size={18} color={friendsZoneTheme.colors.text} />
+                <Text style={styles.filterButtonText}>Filtros</Text>
+                {totalFiltrosAtivos > 0 && <View style={styles.filterBadge}><Text style={styles.filterBadgeText}>{totalFiltrosAtivos}</Text></View>}
+              </ScalePressable>
+            </View>
+          </Animated.View>
+        }
         ListEmptyComponent={
           encontrosStatus.isLoading && !encontrosStatus.isInitialized ? (
             <View style={styles.skeletonList}>
@@ -364,18 +382,18 @@ export default function Home() {
               ))}
             </View>
           ) : !encontrosStatus.error ? (
-            <View style={styles.emptyState}><Ionicons name="sparkles-outline" size={28} color={friendsZoneTheme.colors.secondary} /><Text style={styles.emptyTitle}>Nenhum encontro por aqui</Text><Text style={styles.emptyText}>Experimente outra cidade ou ajuste seus filtros para descobrir novos encontros.</Text></View>
+            <View style={styles.emptyState}><Ionicons name="sparkles-outline" size={28} color={friendsZoneTheme.colors.secondary} /><Text style={styles.emptyTitle}>{hasMoreResults ? "Nenhum encontro nos resultados carregados" : "Nenhum encontro por aqui"}</Text><Text style={styles.emptyText}>{hasMoreResults ? "Carregue mais encontros acima para continuar buscando." : totalFiltrosAtivos > 0 ? "Tente remover os filtros para ver mais opções." : "Busque outra cidade ou crie um rolê pra reunir a galera."}</Text>{totalFiltrosAtivos > 0 && <ScalePressable accessibilityRole="button" style={styles.filterButton} onPress={resetDiscoveryFilters}><Text style={styles.filterButtonText}>Limpar filtros</Text></ScalePressable>}</View>
           ) : null
         }
-        ListFooterComponent={
+        ListFooterComponent={totalPaginas > 1 ? (
           <View style={styles.paginationWrap}>
             <Text style={styles.paginationInfo}>
-              {`Pagina ${paginaAtual} de ${totalPaginas} - ${encontrosFiltrados.length} encontros`}
+              {`Página ${paginaAtual} de ${totalPaginas}`}
             </Text>
             <View style={styles.paginationActions}>
               <ScalePressable
                 style={[styles.paginationButton, paginaAtual === 1 && styles.paginationButtonDisabled]}
-                onPress={() => setPaginaAtual((prev) => Math.max(1, prev - 1))}
+                onPress={() => { setPaginaAtual(paginaAtual - 1); list.current?.scrollToOffset({ offset: 0, animated: false }); }}
                 disabled={paginaAtual === 1}
                 pressedScale={0.97}
               >
@@ -385,17 +403,17 @@ export default function Home() {
               </ScalePressable>
               <ScalePressable
                 style={[styles.paginationButtonPrimary, paginaAtual === totalPaginas && styles.paginationButtonDisabled]}
-                onPress={() => setPaginaAtual((prev) => Math.min(totalPaginas, prev + 1))}
+                onPress={() => { setPaginaAtual(paginaAtual + 1); list.current?.scrollToOffset({ offset: 0, animated: false }); }}
                 disabled={paginaAtual === totalPaginas}
                 pressedScale={0.97}
               >
                 <Text style={[styles.paginationButtonPrimaryText, paginaAtual === totalPaginas && styles.paginationButtonTextDisabled]}>
-                  Proxima
+                  Próxima
                 </Text>
               </ScalePressable>
             </View>
           </View>
-        }
+        ) : null}
       />
       <FloatingCreateButton />
 
@@ -404,11 +422,12 @@ export default function Home() {
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Filtros</Text>
-              <Pressable onPress={() => setModalFiltroAberto(false)}>
-                <Ionicons name="close" size={22} color="#334155" />
+              <Pressable accessibilityRole="button" accessibilityLabel="Fechar filtros" style={styles.closeFilter} onPress={() => setModalFiltroAberto(false)}>
+                <Ionicons name="close" size={22} color={friendsZoneTheme.colors.text} />
               </Pressable>
             </View>
 
+            <ScrollView style={styles.filterBody} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
             <Text style={styles.modalSectionTitle}>Tipo de encontro</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
               {tipos.map((tipo) => (
@@ -424,7 +443,7 @@ export default function Home() {
               ))}
             </ScrollView>
 
-            <Text style={styles.modalSectionTitle}>Preco</Text>
+            <Text style={styles.modalSectionTitle}>Preço</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
               {precos.map((preco) => (
                 <Pressable
@@ -471,8 +490,8 @@ export default function Home() {
             <TextInput
               value={cidadeFiltro}
               onChangeText={setCidadeFiltro}
-              placeholder="Ex: Sao Paulo ou Pinheiros"
-              placeholderTextColor="#94A3B8"
+              placeholder="Ex.: São Paulo ou Pinheiros"
+              placeholderTextColor={friendsZoneTheme.colors.textMuted}
               style={styles.modalInput}
             />
             {cidadesDisponiveis.length > 0 && (
@@ -485,7 +504,7 @@ export default function Home() {
               </ScrollView>
             )}
 
-            <Text style={styles.modalSectionTitle}>Distancia do evento</Text>
+            <Text style={styles.modalSectionTitle}>Distância do encontro</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
               {distanceOptionsKm.map((km) => (
                 <Pressable
@@ -495,7 +514,7 @@ export default function Home() {
                   style={[styles.chip, distanciaMaxKm === km && styles.chipActive]}
                 >
                   <Text style={[styles.chipText, distanciaMaxKm === km && styles.chipTextActive]}>
-                    {`Ate ${km} km`}
+                    {`Até ${km} km`}
                   </Text>
                 </Pressable>
               ))}
@@ -503,8 +522,8 @@ export default function Home() {
             <View style={styles.distanceRow}>
               <Text style={styles.distanceInfo}>
                 {!userLocation ? "Ative a localização para filtrar por distância. Você pode buscar por cidade." : distanciaMaxKm === null
-                  ? "Sem limite de distancia"
-                  : `Mostrando eventos ate ${distanciaMaxKm} km da sua localizacao`}
+                  ? "Sem limite de distância"
+                  : `Mostrando eventos até ${distanciaMaxKm} km da sua localização`}
               </Text>
               {distanciaMaxKm !== null && (
                 <Pressable onPress={() => setDistanciaMaxKm(null)}>
@@ -513,16 +532,16 @@ export default function Home() {
               )}
             </View>
 
-            <Text style={styles.modalSectionTitle}>Range de data</Text>
+            <Text style={styles.modalSectionTitle}>Período</Text>
             <View style={styles.dateRow}>
               <Pressable style={[styles.modalInput, styles.dateInput, styles.datePickerButton]} onPress={() => openCalendar("inicio")}>
-                <Ionicons name="calendar-outline" size={16} color="#64748B" />
+                <Ionicons name="calendar-outline" size={16} color={friendsZoneTheme.colors.textMuted} />
                 <Text style={[styles.datePickerText, !dataInicioFiltro && styles.datePickerPlaceholder]}>
-                  {dataInicioFiltro || "Inicio"}
+                  {dataInicioFiltro || "Início"}
                 </Text>
               </Pressable>
               <Pressable style={[styles.modalInput, styles.dateInput, styles.datePickerButton]} onPress={() => openCalendar("fim")}>
-                <Ionicons name="calendar-outline" size={16} color="#64748B" />
+                <Ionicons name="calendar-outline" size={16} color={friendsZoneTheme.colors.textMuted} />
                 <Text style={[styles.datePickerText, !dataFimFiltro && styles.datePickerPlaceholder]}>
                   {dataFimFiltro || "Fim"}
                 </Text>
@@ -530,26 +549,18 @@ export default function Home() {
             </View>
             <View style={styles.dateClearRow}>
               <Pressable onPress={() => setDataInicioFiltro("")}>
-                <Text style={styles.dateClearText}>Limpar inicio</Text>
+                <Text style={styles.dateClearText}>Limpar início</Text>
               </Pressable>
               <Pressable onPress={() => setDataFimFiltro("")}>
                 <Text style={styles.dateClearText}>Limpar fim</Text>
               </Pressable>
             </View>
 
+            </ScrollView>
             <View style={styles.modalActions}>
               <Pressable
                 style={styles.clearButton}
-                onPress={() => {
-                  setTipoFiltro("todos");
-                  setPrecoFiltro("todos");
-                  setApenasComVaga(false);
-                  setComunidadeFiltro([]);
-                  setCidadeFiltro("");
-                  setDataInicioFiltro("");
-                  setDataFimFiltro("");
-                  setDistanciaMaxKm(null);
-                }}
+                onPress={resetDiscoveryFilters}
               >
                 <Text style={styles.clearButtonText}>Limpar</Text>
               </Pressable>
@@ -566,13 +577,13 @@ export default function Home() {
           <View style={styles.calendarCard}>
             <View style={styles.calendarHeader}>
               <Pressable onPress={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))}>
-                <Ionicons name="chevron-back" size={22} color="#334155" />
+                <Ionicons name="chevron-back" size={22} color={friendsZoneTheme.colors.text} />
               </Pressable>
               <Text style={styles.calendarTitle}>
                 {monthYearLabel.charAt(0).toUpperCase() + monthYearLabel.slice(1)}
               </Text>
               <Pressable onPress={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))}>
-                <Ionicons name="chevron-forward" size={22} color="#334155" />
+                <Ionicons name="chevron-forward" size={22} color={friendsZoneTheme.colors.text} />
               </Pressable>
             </View>
 
@@ -587,7 +598,7 @@ export default function Home() {
                 if (!day) {
                   return <View key={`empty-${idx}`} style={styles.dayCell} />;
                 }
-                const iso = formatIsoDate(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day));
+                const iso = localDateKey(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), day));
                 const selectedIso = calendarTarget === "inicio" ? dataInicioFiltro : dataFimFiltro;
                 const selected = iso === selectedIso;
                 return (
@@ -599,7 +610,7 @@ export default function Home() {
             </View>
 
             <Pressable style={styles.calendarClose} onPress={() => setCalendarVisible(false)}>
-              <Text style={styles.calendarCloseText}>Fechar calendario</Text>
+              <Text style={styles.calendarCloseText}>Fechar calendário</Text>
             </Pressable>
           </View>
         </View>
@@ -608,46 +619,30 @@ export default function Home() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles() { return StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: friendsZoneTheme.colors.background,
   },
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 14,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: 8,
-  },
-  headerCopy: {
-    flex: 1,
-  },
-  eyebrow: {
-    color: friendsZoneTheme.colors.secondary,
-    fontSize: 12,
-    fontWeight: "800",
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-    marginBottom: 2,
-  },
-  heading: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: friendsZoneTheme.colors.text,
-  },
-  subheading: {
-    fontSize: 13,
-    color: friendsZoneTheme.colors.textMuted,
-    marginTop: 2,
-  },
-  locationHint: {
-    marginTop: 2,
-    fontSize: 11,
-    color: friendsZoneTheme.colors.textSoft,
-  },
+  listHeader: { gap: 13, marginBottom: 5 },
+  topRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 },
+  brandIcon: { height: 33, width: 33, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#D3F26D" },
+  wordmark: { fontSize: 22, fontWeight: "900", letterSpacing: -0.9, color: friendsZoneTheme.colors.text },
+  wordmarkDot: { color: friendsZoneTheme.colors.accent },
+  resultsHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 3 },
+  headerCopy: { flex: 1 },
+  heading: { fontSize: 23, fontWeight: "900", letterSpacing: -0.5, color: friendsZoneTheme.colors.text },
+  subheading: { fontSize: 12, color: friendsZoneTheme.colors.textMuted, marginTop: 2 },
+  periodRow: { gap: 4, paddingVertical: 2 },
+  periodChip: { minHeight: 44, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 20, justifyContent: "center" },
+  periodChipActive: { backgroundColor: friendsZoneTheme.colors.action },
+  periodChipText: { color: friendsZoneTheme.colors.text, fontSize: 13, fontWeight: "700" },
+  periodChipTextActive: { color: friendsZoneTheme.colors.onAction },
+  categoryChip: { minHeight: 44, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: friendsZoneTheme.colors.border, backgroundColor: friendsZoneTheme.colors.surface, flexDirection: "row", alignItems: "center", gap: 6 },
+  categoryChipActive: { backgroundColor: friendsZoneTheme.colors.secondarySoft, borderColor: friendsZoneTheme.colors.secondary },
+  categoryChipTextActive: { color: friendsZoneTheme.colors.secondary },
+  filterBody: { flexGrow: 0, flexShrink: 1 },
+  closeFilter: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   filterButton: {
     borderRadius: 999,
     borderWidth: 1,
@@ -678,36 +673,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
   },
-  discoveryWrap: { marginHorizontal: 16, marginBottom: 8 },
   emptyState: { padding: 25, alignItems: "center", gap: 9, borderRadius: 22, backgroundColor: friendsZoneTheme.colors.surface, borderWidth: 1, borderColor: friendsZoneTheme.colors.border },
   emptyTitle: { color: friendsZoneTheme.colors.text, fontSize: 16, fontWeight: "800", textAlign: "center" },
   emptyText: { color: friendsZoneTheme.colors.textMuted, fontSize: 13, lineHeight: 19, textAlign: "center" },
   listContent: {
     paddingHorizontal: 16,
     paddingTop: 6,
-    paddingBottom: 210,
+    paddingBottom: 150,
+    width: "100%",
+    maxWidth: 600,
+    alignSelf: "center",
     gap: 14,
-  },
-  statusBanner: {
-    marginHorizontal: 16,
-    marginTop: 4,
-    marginBottom: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 16,
-    backgroundColor: friendsZoneTheme.colors.primarySoft,
-    borderWidth: 1,
-    borderColor: friendsZoneTheme.colors.border,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  statusBannerText: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 17,
-    color: friendsZoneTheme.colors.text,
-    fontWeight: "600",
   },
   paginationWrap: {
     marginTop: 8,
@@ -808,9 +784,12 @@ const styles = StyleSheet.create({
     borderColor: friendsZoneTheme.colors.border,
     ...friendsZoneTheme.shadows.card,
   },
+  imageWrap: { position: "relative" },
+  imageBadge: { position: "absolute", left: 12, top: 12, backgroundColor: "#F7FBEB", paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20, flexDirection: "row", gap: 5, alignItems: "center" },
+  imageBadgeText: { color: "#153728", fontWeight: "800", fontSize: 11 },
   image: {
     width: "100%",
-    height: 182,
+    height: 154,
     backgroundColor: friendsZoneTheme.colors.surfaceAlt,
   },
   cardBody: {
@@ -929,6 +908,7 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   modalCard: {
+    maxHeight: "90%",
     backgroundColor: friendsZoneTheme.colors.surface,
     borderRadius: 22,
     padding: 14,
@@ -960,11 +940,11 @@ const styles = StyleSheet.create({
   },
   chip: {
     borderWidth: 1,
-    borderColor: "#D6DFEA",
+    borderColor: friendsZoneTheme.colors.border,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: "#fff",
+    backgroundColor: friendsZoneTheme.colors.surface,
   },
   chipActive: {
     backgroundColor: friendsZoneTheme.colors.secondary,
@@ -972,7 +952,7 @@ const styles = StyleSheet.create({
   },
   chipText: {
     fontSize: 12,
-    color: "#334155",
+    color: friendsZoneTheme.colors.text,
     fontWeight: "600",
   },
   chipTextActive: {
@@ -1000,7 +980,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   datePickerText: {
-    color: "#0F172A",
+    color: friendsZoneTheme.colors.text,
     fontWeight: "600",
   },
   datePickerPlaceholder: {
@@ -1127,3 +1107,4 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 });
+}

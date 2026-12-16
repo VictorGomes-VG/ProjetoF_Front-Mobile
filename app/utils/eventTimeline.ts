@@ -2,7 +2,7 @@ import { type Encontro } from "../data/mockEncontros";
 
 export type EventTimelineBucket = "upcoming" | "past";
 
-export function getEventDateTime(encontro: Encontro) {
+export function getEventDateTime(encontro: Pick<Encontro, "startsAtUtc" | "data" | "hora">) {
   if (encontro.startsAtUtc) return new Date(encontro.startsAtUtc);
   return new Date(`${encontro.data}T${normalizeTime(encontro.hora)}:00`);
 }

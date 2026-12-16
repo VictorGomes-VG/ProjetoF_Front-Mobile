@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { type Encontro, type NovoEncontroInput } from "../data/mockEncontros";
 import { isDeploymentApiUrl } from "../../src/utils/apiEnvironment";
+import { normalizePersonalRating, type PersonalRating } from "../../src/utils/personalRating";
 
 type EventApiResponse = {
   isPrivate?: boolean;
@@ -44,6 +45,7 @@ type EventListResponse = {
 };
 
 type UserProfileApiResponse = {
+  personalRating?: unknown;
   profilePhotoId?: string | null;
   id: string;
   fullName: string;
@@ -71,6 +73,7 @@ type ApiRequestInit = RequestInit & {
 };
 
 export type UserProfile = {
+  personalRating?: PersonalRating | null;
   profilePhotoId?: string | null;
   id: string;
   fullName: string;
@@ -264,6 +267,7 @@ function normalizeUser(item: UserProfileApiResponse): UserProfile {
   return {
     id: item.id,
     profilePhotoId: item.profilePhotoId,
+    ...(item.personalRating !== undefined && { personalRating: normalizePersonalRating(item.personalRating) }),
     fullName: item.fullName,
     email: item.email,
     city: item.city,

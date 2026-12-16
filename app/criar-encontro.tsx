@@ -5,6 +5,7 @@ import {
   Animated,
   Alert,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -52,12 +53,12 @@ const labelsTipo: Record<EncontroTipo, string> = {
   esporte: "Esporte",
   networking: "Networking",
   games: "Games",
-  musica: "Musica",
-  cafe: "Cafe",
+  musica: "Música",
+  cafe: "Café",
 };
 
 const labelsPreco: Record<EncontroPreco, string> = {
-  gratis: "Gratis",
+  gratis: "Grátis",
   pago: "Pago",
 };
 
@@ -74,7 +75,7 @@ const coverByType: Record<EncontroTipo, string> = {
   cafe: "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1200&q=80",
 };
 
-type FieldKey = "titulo" | "palavra" | "descricao" | "cidade" | "bairro" | "endereco" | "dataHora" | "comunidadeTags" | "local";
+type FieldKey = "titulo" | "palavra" | "descricao" | "cidade" | "dataHora" | "comunidadeTags" | "local" | "capacity" | "pinEmoji";
 
 type SearchPlaceResult = {
   place_id: number;
@@ -130,13 +131,23 @@ function formatTimeValue(value: Date) {
   return `${hours}:${minutes}`;
 }
 
+function parseEventDateTime(date: string, time: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return new Date(NaN);
+  const parsed = new Date(`${date}T${time}:00`);
+  if (!Number.isFinite(parsed.getTime()) || formatDateValue(parsed) !== date || formatTimeValue(parsed) !== time) return new Date(NaN);
+  return parsed;
+}
+
+function localizedDate(date: string) {
+  const [year, month, day] = date.split("-");
+  return `${day}/${month}/${year}`;
+}
+
 function buildValidationErrors(input: {
   titulo: string;
   palavra: string;
   descricao: string;
   cidade: string;
-  bairro: string;
-  endereco: string;
   dataHora: Date;
   comunidadeTags: string[];
   selectedCoordinate: { latitude: number; longitude: number } | null;
@@ -146,7 +157,7 @@ function buildValidationErrors(input: {
   if (!/^[\p{L}\p{M}\p{N}_-]{2,40}$/u.test(input.palavra.trim())) errors.palavra = "Use uma palavra de 2 a 40 caracteres, sem espaços.";
 
   if (!input.titulo.trim()) {
-    errors.titulo = "Escolha um titulo claro para o encontro.";
+    errors.titulo = "Informe o título do encontro.";
   }
 
   if (!input.descricao.trim()) {
@@ -158,14 +169,14 @@ function buildValidationErrors(input: {
   }
 
   if (!input.selectedCoordinate) {
-    errors.local = "Escolha o local no mapa ou pela busca de endereco.";
+    errors.local = "Marque o local no mapa.";
   }
 
   if (input.comunidadeTags.length === 0) {
     errors.comunidadeTags = "Selecione pelo menos uma comunidade.";
   }
 
-  if (input.dataHora.getTime() <= Date.now()) {
+  if (!Number.isFinite(input.dataHora.getTime()) || input.dataHora.getTime() <= Date.now()) {
     errors.dataHora = "Escolha uma data e hora futuras.";
   }
 
@@ -203,15 +214,15 @@ function buildMapRegion(latitude: number, longitude: number, zoom = 0.01) {
 
 function buildPendingLabels(errors: Partial<Record<FieldKey, string>>) {
   const labels: Record<FieldKey, string> = {
-    titulo: "Titulo",
+    titulo: "Título",
     palavra: "Palavra do encontro",
-    descricao: "Descricao",
+    descricao: "Descrição",
     cidade: "Cidade",
-    bairro: "Bairro",
-    endereco: "Endereco",
     dataHora: "Data e hora",
     comunidadeTags: "Comunidades",
     local: "Local no mapa",
+    capacity: "Quantidade de pessoas",
+    pinEmoji: "Emoji",
   };
 
   return (Object.keys(errors) as FieldKey[]).map((field) => labels[field]);
@@ -223,17 +234,20 @@ export default function CriarEncontro() {
   const { colors } = friendsZoneTheme;
   const session = useAuthSession();
   const heroAnimation = useEntranceAnimation({ delay: 40, distance: 24, scaleFrom: 0.99 });
-  const progressAnimation = useEntranceAnimation({ delay: 110, distance: 26, scaleFrom: 0.985 });
   const sectionOneAnimation = useEntranceAnimation({ delay: 180, distance: 30, scaleFrom: 0.985 });
   const sectionTwoAnimation = useEntranceAnimation({ delay: 260, distance: 30, scaleFrom: 0.985 });
   const sectionThreeAnimation = useEntranceAnimation({ delay: 340, distance: 30, scaleFrom: 0.985 });
-  const submitAnimation = useEntranceAnimation({ delay: 420, distance: 30, scaleFrom: 0.985 });
   const { location: userLocation, refreshLocation } = useUserLocation();
   const mapRef = useRef<MapView | null>(null);
+  const formScroll = useRef<ScrollView | null>(null);
+  const saving = useRef(false);
   const geocodeVersion = useRef(0);
   const searchVersion = useRef(0);
 
   const [salvando, setSalvando] = useState(false);
+  const [step, setStep] = useState<"form" | "review" | "done">("form");
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [mapaAberto, setMapaAberto] = useState(false);
   const [resolvendoEndereco, setResolvendoEndereco] = useState(false);
   const [resolvendoPin, setResolvendoPin] = useState(false);
@@ -249,6 +263,8 @@ export default function CriarEncontro() {
   const [createdEventId, setCreatedEventId] = useState<string | null>(null);
   const [pinEmoji, setPinEmoji] = useState("📍");
   const [dataHora, setDataHora] = useState(buildInitialDate);
+  const [webDate, setWebDate] = useState(() => formatDateValue(dataHora));
+  const [webTime, setWebTime] = useState(() => formatTimeValue(dataHora));
   const [timeZoneId, setTimeZoneId] = useState("America/Sao_Paulo");
   const [pickerMode, setPickerMode] = useState<"date" | "time" | null>(null);
   const [tipo, setTipo] = useState<EncontroTipo>("networking");
@@ -266,30 +282,28 @@ export default function CriarEncontro() {
   const capacity = Number(capacityText);
   const capacityValid = Number.isInteger(capacity) && capacity >= 2 && capacity <= maxEventCapacity;
 
+  const data = Platform.OS === "web" ? webDate : formatDateValue(dataHora);
+  const hora = Platform.OS === "web" ? webTime : formatTimeValue(dataHora);
+  const reviewTime = parseEventDateTime(data, hora);
   const fieldErrors = buildValidationErrors({
     titulo,
     palavra,
     descricao,
     cidade,
-    bairro,
-    endereco,
-    dataHora: eventWallTimeToDate(dataHora, timeZoneId),
+    dataHora: eventWallTimeToDate(reviewTime, timeZoneId),
     comunidadeTags,
     selectedCoordinate,
   });
 
-  const isFormValid = Object.keys(fieldErrors).length === 0 && capacityValid && isSingleEventEmoji(pinEmoji);
+  if (!capacityValid) fieldErrors.capacity = `Escolha de 2 a ${maxEventCapacity} pessoas.`;
+  if (!isSingleEventEmoji(pinEmoji)) fieldErrors.pinEmoji = "Escolha um único emoji.";
+  const isFormValid = Object.keys(fieldErrors).length === 0;
+  const pendingLabels = buildPendingLabels(fieldErrors);
+  const zoneLabel = eventTimeZones.find((zone) => zone.id === timeZoneId)?.label;
   const coverPreview = fotos[0]?.uri || coverByType[tipo];
-  const data = formatDateValue(dataHora);
-  const hora = formatTimeValue(dataHora);
-  const requiredPendingCount = Object.keys(fieldErrors).length;
-  const totalChecklistItems = 6;
-  const completionRatio = (totalChecklistItems - requiredPendingCount) / totalChecklistItems;
-  const completionPercent = Math.round(completionRatio * 100);
-  const pendingLabels = buildPendingLabels(fieldErrors).slice(0, 4);
-  const progressWidth = `${Math.max(8, completionPercent)}%` as const;
 
   async function applyCoordinateDetails(latitude: number, longitude: number) {
+    if (Platform.OS === "web") return;
     const version = ++geocodeVersion.current;
     setResolvendoEndereco(true);
     setCidade("");
@@ -326,8 +340,13 @@ export default function CriarEncontro() {
 
   async function pickImageFromGallery() {
     if (createdEventId) return;
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: 5, quality: 0.8 });
-    if (!result.canceled) setFotos(result.assets.slice(0, 5).map((asset) => ({ uri: asset.uri, mimeType: asset.mimeType })));
+    setPhotoError(null);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: 5, quality: 0.8 });
+      if (!result.canceled) setFotos(result.assets.slice(0, 5).map((asset) => ({ uri: asset.uri, mimeType: asset.mimeType })));
+    } catch {
+      setPhotoError("Não foi possível abrir suas fotos. Tente novamente.");
+    }
   }
 
   function openPicker(mode: "date" | "time") {
@@ -358,7 +377,7 @@ export default function CriarEncontro() {
   }
 
   useEffect(() => {
-    if (!mapaAberto) {
+    if (!mapaAberto || Platform.OS === "web") {
       return;
     }
 
@@ -427,7 +446,7 @@ export default function CriarEncontro() {
   function openMapPicker() {
     const baseCoordinate = selectedCoordinate ?? userLocation ?? DEFAULT_COORDINATE;
     setDraftCoordinate(baseCoordinate);
-    setDraftAddress(endereco || "Procure um endereco ou mova o mapa por baixo do pin.");
+    setDraftAddress(endereco || (Platform.OS === "web" ? "Marque o ponto no mapa. Você poderá preencher o endereço depois." : "Procure um endereço ou mova o mapa por baixo do pin."));
     searchVersion.current++;
     setBuscandoLocais(false);
     setDraftSearchQuery(endereco || "");
@@ -475,55 +494,71 @@ export default function CriarEncontro() {
     };
   }
 
-  async function salvarEncontro() {
+  function reviewEvent() {
     setSubmitAttempted(true);
-
     if (!isFormValid || resolvendoEndereco) {
-      Alert.alert("Falta ajustar alguns pontos", "Revise os campos destacados antes de publicar o encontro.");
+      formScroll.current?.scrollTo({ y: 0, animated: false });
+      return;
+    }
+    Keyboard.dismiss();
+    setPublishError(null);
+    setStep("review");
+  }
+
+  function goBack() {
+    if (saving.current) return;
+    if (step === "review" && !createdEventId) setStep("form");
+    else if (createdEventId) router.replace("/tabs/locais");
+    else router.back();
+  }
+
+  async function salvarEncontro() {
+    if (saving.current || step !== "review") return;
+    if (!createdEventId && (!isFormValid || resolvendoEndereco || !selectedCoordinate)) {
+      setSubmitAttempted(true);
+      setStep("form");
       return;
     }
 
-    const coord = selectedCoordinate!;
-
+    saving.current = true;
+    setSalvando(true);
+    setPublishError(null);
+    let eventId = createdEventId;
     try {
-      setSalvando(true);
-      const novo = createdEventId ? null : await addEncontro({
-        attendanceWord: palavra.trim(),
-        titulo: titulo.trim(),
-        descricao: descricao.trim(),
-        tipo,
-        comunidadeTags,
-        pinEmoji,
-        isPrivate,
-        preco,
-        data: data.trim(),
-        hora: hora.trim(),
-        timeZoneId,
-        anfitriao: session.user?.fullName ?? "Voce",
-        cidade: cidade.trim(),
-        bairro: bairro.trim() || "Não informado",
-        endereco: endereco.trim() || "Local marcado no mapa",
-        participantes: 1,
-        capacidade: capacity,
-        latitude: coord.latitude,
-        longitude: coord.longitude,
-      });
-
-      const eventId = createdEventId ?? novo!.id;
-      setCreatedEventId(eventId);
-      if (fotos.length) {
-        try { await uploadEventPhotos(eventId, fotos); }
-        catch { Alert.alert("Encontro criado", "Não foi possível enviar as fotos. Toque em publicar para tentar novamente."); return; }
+      if (!eventId && selectedCoordinate) {
+        const novo = await addEncontro({
+          attendanceWord: palavra.trim(),
+          titulo: titulo.trim(),
+          descricao: descricao.trim(),
+          tipo,
+          comunidadeTags,
+          pinEmoji,
+          isPrivate,
+          preco,
+          data,
+          hora,
+          timeZoneId,
+          anfitriao: session.user?.fullName ?? "Você",
+          cidade: cidade.trim(),
+          bairro: bairro.trim() || "Não informado",
+          endereco: endereco.trim() || "Local marcado no mapa",
+          participantes: 1,
+          capacidade: capacity,
+          latitude: selectedCoordinate.latitude,
+          longitude: selectedCoordinate.longitude,
+        });
+        eventId = novo.id;
+        setCreatedEventId(eventId);
       }
-      Alert.alert("Encontro criado", "Seu encontro foi publicado com sucesso.", [
-        {
-          text: "OK",
-          onPress: () => router.replace("/tabs/locais"),
-        },
-      ]);
+      if (!eventId) return;
+      if (fotos.length) await uploadEventPhotos(eventId, fotos);
+      setStep("done");
     } catch (error) {
-      Alert.alert(createdEventId ? "Encontro criado" : "Falha ao publicar", createdEventId ? "O encontro foi criado, mas as fotos não foram enviadas. Toque em publicar para tentar novamente." : error instanceof Error ? error.message : "Não foi possível publicar o encontro.");
+      setPublishError(eventId
+        ? "O encontro já foi criado, mas as fotos não foram enviadas. Você pode tentar de novo ou ir para Meus encontros."
+        : error instanceof Error ? error.message : "Não foi possível publicar o encontro. Tente novamente.");
     } finally {
+      saving.current = false;
       setSalvando(false);
     }
   }
@@ -531,8 +566,6 @@ export default function CriarEncontro() {
   const tituloState = getFieldState("titulo");
   const descricaoState = getFieldState("descricao");
   const cidadeState = getFieldState("cidade");
-  const bairroState = getFieldState("bairro");
-  const enderecoState = getFieldState("endereco");
   const dataHoraState = getFieldState("dataHora");
   const comunidadeState = getFieldState("comunidadeTags");
   const localState = getFieldState("local");
@@ -541,237 +574,149 @@ export default function CriarEncontro() {
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.flex}>
         <Animated.View style={[styles.header, heroAnimation]}>
-          <ScalePressable style={styles.backButton} onPress={() => router.back()} pressedScale={0.94}>
-            <Ionicons name="arrow-back" size={18} color={colors.text} />
+          <ScalePressable accessibilityRole="button" accessibilityLabel="Voltar" disabled={salvando} style={styles.backButton} onPress={goBack} pressedScale={0.94}>
+            <Ionicons name="arrow-back" size={20} color={colors.text} />
           </ScalePressable>
           <View style={styles.headerText}>
-            <Text style={styles.title}>Criar encontro</Text>
-            <Text style={styles.subtitle}>Fluxo rapido, claro e com local facil de escolher.</Text>
+            <Text accessibilityRole="header" style={styles.title}>{step === "form" ? "Criar encontro" : step === "review" ? "Revisar encontro" : "Encontro publicado"}</Text>
+            {step !== "done" && <Text style={styles.subtitle}>{step === "form" ? "1 de 2 · Preencha os detalhes" : "2 de 2 · Confira antes de publicar"}</Text>}
           </View>
         </Animated.View>
 
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <Animated.View style={[styles.coverCard, heroAnimation]}>
-            <Image source={{ uri: coverPreview }} style={styles.coverPreview} />
-            <View style={styles.coverOverlay} />
-            <ScalePressable style={styles.coverEditButton} onPress={() => void pickImageFromGallery()} pressedScale={0.94}>
-              <Ionicons name="image-outline" size={16} color={colors.text} />
-            </ScalePressable>
-            <View style={styles.coverContent}>
-              <View style={styles.coverBadge}>
-                <Text style={styles.coverBadgeText}>{labelsTipo[tipo]}</Text>
-              </View>
-              <Text style={styles.coverTitle}>{titulo.trim() || "Seu encontro vai aparecer assim"}</Text>
-              {fotos.length > 0 ? <Text style={styles.coverMeta}>{`${fotos.length} ${fotos.length === 1 ? "foto selecionada" : "fotos selecionadas"}`}</Text> : null}
-              <Text style={styles.coverMeta}>
-                {[bairro.trim() || "Bairro", data.trim(), hora.trim()].join(" • ")}
-              </Text>
-              <View style={styles.coverStatsRow}>
-                <View style={styles.coverStatChip}>
-                  <Ionicons name="people-outline" size={13} color={colors.white} />
-                  <Text style={styles.coverStatText}>{`${capacityValid ? capacity : "—"} pessoas`}</Text>
-                </View>
-                <View style={styles.coverStatChip}>
-                  <Ionicons name="location-outline" size={13} color={colors.white} />
-                  <Text style={styles.coverStatText}>{bairro.trim() || cidade.trim() || "Escolha o local"}</Text>
-                </View>
-              </View>
-            </View>
-          </Animated.View>
-
-          <Animated.View style={[styles.progressCard, progressAnimation]}>
-            <View style={styles.progressIcon}>
-              <Ionicons
-                name={requiredPendingCount === 0 ? "checkmark-circle" : "alert-circle-outline"}
-                size={18}
-                color={requiredPendingCount === 0 ? colors.accent : colors.secondary}
-              />
-            </View>
-            <View style={styles.progressContent}>
-              <Text style={styles.progressTitle}>
-                {requiredPendingCount === 0 ? "Tudo pronto para publicar" : `${requiredPendingCount} ajuste(s) pendente(s)`}
-              </Text>
-              <Text style={styles.progressText}>
-                {requiredPendingCount === 0
-                  ? "Seu encontro ja esta completo. Revise e publique quando quiser."
-                  : "Os campos faltando ficam destacados automaticamente para voce terminar rapido."}
-              </Text>
-              <View style={styles.progressBarTrack}>
-                <View style={[styles.progressBarFill, { width: progressWidth }]} />
-              </View>
-              <View style={styles.progressMetaRow}>
-                <Text style={styles.progressMetaText}>{`${completionPercent}% completo`}</Text>
-                <Text style={styles.progressMetaText}>{`${totalChecklistItems - requiredPendingCount}/${totalChecklistItems} itens ok`}</Text>
-              </View>
-              {pendingLabels.length > 0 ? (
-                <View style={styles.pendingChipsRow}>
-                  {pendingLabels.map((label) => (
-                    <View key={label} style={styles.pendingChip}>
-                      <Text style={styles.pendingChipText}>{label}</Text>
-                    </View>
-                  ))}
-                </View>
-              ) : (
-                <View style={styles.successPill}>
-                  <Ionicons name="sparkles-outline" size={14} color={colors.accent} />
-                  <Text style={styles.successPillText}>Briefing completo e pronto para ir ao ar.</Text>
-                </View>
-              )}
-            </View>
-          </Animated.View>
-
+        <ScrollView ref={formScroll} style={[styles.flex, step !== "form" && styles.hidden]} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          {submitAttempted && !isFormValid && <View style={styles.validation}>
+            <Text accessibilityRole="alert" style={styles.validationTitle}>Revise os campos abaixo</Text>
+            <Text style={styles.sectionDescription}>{pendingLabels.join(" · ")}</Text>
+          </View>}
           <Animated.View style={[styles.sectionCard, sectionOneAnimation]}>
-            <Text style={styles.sectionTitle}>Identidade do encontro</Text>
-            <Text style={styles.sectionDescription}>Capriche no nome e na descricao. Isso ajuda a atrair a turma certa.</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Sobre o encontro</Text>
 
-            <Text style={styles.label}>Titulo</Text>
+            <Text style={styles.label}>Título</Text>
             <TextInput
+              accessibilityLabel="Título"
+              maxLength={120}
               value={titulo}
               onChangeText={setTitulo}
               style={[styles.input, tituloState.invalid && styles.inputError]}
-              placeholder="Ex: Cafe para conhecer gente nova"
+              placeholder="Ex.: Café para conhecer gente nova"
               placeholderTextColor={colors.textSoft}
             />
             {tituloState.invalid ? <Text style={styles.errorText}>{tituloState.message}</Text> : null}
 
             <Text style={styles.label}>Palavra do encontro</Text>
-            <TextInput accessibilityLabel="Palavra do encontro" value={palavra} onChangeText={setPalavra} style={styles.input} placeholder="Ex: amizade" placeholderTextColor={colors.textSoft} maxLength={40} autoCapitalize="none" />
+            <TextInput accessibilityLabel="Palavra do encontro" value={palavra} onChangeText={setPalavra} style={[styles.input, submitAttempted && fieldErrors.palavra && styles.inputError]} placeholder="Ex.: amizade" placeholderTextColor={colors.textSoft} maxLength={40} autoCapitalize="none" />
             <Text style={styles.sectionDescription}>Os convidados verão a palavra após confirmar presença no dia.</Text>
             {submitAttempted && fieldErrors.palavra ? <Text style={styles.errorText}>{fieldErrors.palavra}</Text> : null}
 
-            <Text style={styles.label}>Descricao</Text>
+            <Text style={styles.label}>Descrição</Text>
             <TextInput
+              accessibilityLabel="Descrição"
+              maxLength={1000}
               value={descricao}
               onChangeText={setDescricao}
               style={[styles.input, styles.multiline, descricaoState.invalid && styles.inputError]}
-              placeholder="Explique o clima do encontro, para quem e como vai funcionar."
+              placeholder="O que vocês vão fazer juntos?"
               placeholderTextColor={colors.textSoft}
               multiline
             />
             {descricaoState.invalid ? <Text style={styles.errorText}>{descricaoState.message}</Text> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Escolher fotos" style={styles.photoButton} onPress={() => void pickImageFromGallery()}>
+              <Ionicons name="image-outline" size={20} color={colors.secondary} />
+              <Text style={styles.inputButtonText}>{fotos.length ? `${fotos.length} de 5 fotos selecionadas` : "Adicionar fotos (opcional)"}</Text>
+            </Pressable>
+            {fotos.length > 0 && <Pressable accessibilityRole="button" onPress={() => setFotos([])} style={styles.clearPhotos}>
+              <Text style={styles.inputButtonText}>Remover fotos</Text>
+            </Pressable>}
+            {photoError && <Text accessibilityRole="alert" style={styles.errorText}>{photoError}</Text>}
           </Animated.View>
 
           <Animated.View style={[styles.sectionCard, sectionTwoAnimation]}>
-            <Text style={styles.sectionTitle}>Local e horario</Text>
-            <Text style={styles.sectionDescription}>
-              Escolha o ponto no mapa. Você não precisa saber o endereço de cabeça.
-            </Text>
-
-            <View style={styles.locationPickerCard}>
-              <View style={styles.locationPickerHeader}>
-                <View style={styles.locationPickerCopy}>
-                  <Text style={styles.locationPickerTitle}>Escolha o local no mapa</Text>
-                  <Text style={styles.locationPickerText}>
-                    Arraste o pin até o ponto exato ou toque no mapa. Você também pode buscar um endereço.
-                  </Text>
-                </View>
-                <ScalePressable style={styles.mapButton} onPress={openMapPicker} pressedScale={0.97}>
-                  <Ionicons name="map-outline" size={16} color={colors.onAction} />
-                  <Text style={styles.mapButtonText}>{selectedCoordinate ? "Alterar no mapa" : "Selecionar no mapa"}</Text>
-                </ScalePressable>
-              </View>
-              <View style={styles.locationHighlights}>
-                <View style={styles.locationHighlightCard}>
-                  <Ionicons name="search-outline" size={16} color={colors.secondary} />
-                  <Text style={styles.locationHighlightText}>Pesquise um lugar, se quiser.</Text>
-                </View>
-                <View style={styles.locationHighlightCard}>
-                  <Ionicons name="pin-outline" size={16} color={colors.secondary} />
-                  <Text style={styles.locationHighlightText}>Arraste o pin para marcar o ponto exato.</Text>
-                </View>
-              </View>
-              {selectedCoordinate ? (
-                <View style={styles.locationSummary}>
-                  <Ionicons name="location" size={16} color={colors.secondary} />
-                  <Text style={styles.locationSummaryText}>
-                    {endereco.trim() || "Ponto marcado no mapa"}
-                  </Text>
-                </View>
-              ) : null}
-              {localState.invalid ? <Text style={styles.errorText}>{localState.message}</Text> : null}
-            </View>
-
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Onde e quando</Text>
+            <ScalePressable accessibilityRole="button" style={[styles.mapButton, localState.invalid && styles.inputError]} onPress={openMapPicker} pressedScale={0.97}>
+              <Ionicons name={selectedCoordinate ? "location" : "map-outline"} size={18} color={colors.text} />
+              <Text style={styles.locationLabel}>{selectedCoordinate ? "Local marcado · alterar no mapa" : "Selecionar no mapa"}</Text>
+            </ScalePressable>
+            {localState.invalid && <Text style={styles.errorText}>{localState.message}</Text>}
             <Text style={styles.label}>Cidade</Text>
             <TextInput
+              accessibilityLabel="Cidade"
               value={cidade}
               onChangeText={setCidade}
               editable={!resolvendoEndereco}
               style={[styles.input, cidadeState.invalid && styles.inputError]}
-              placeholder="Ex: Sao Paulo"
+              placeholder="Ex.: São Paulo"
               placeholderTextColor={colors.textSoft}
             />
             {cidadeState.invalid ? <Text style={styles.errorText}>{cidadeState.message}</Text> : null}
 
             <Text style={styles.label}>Bairro (opcional)</Text>
             <TextInput
+              accessibilityLabel="Bairro (opcional)"
               value={bairro}
               onChangeText={setBairro}
               editable={!resolvendoEndereco}
-              style={[styles.input, bairroState.invalid && styles.inputError]}
+              style={styles.input}
               placeholder="Ex: Pinheiros"
               placeholderTextColor={colors.textSoft}
             />
-            {bairroState.invalid ? <Text style={styles.errorText}>{bairroState.message}</Text> : null}
 
             <Text style={styles.label}>Endereço ou ponto de referência (opcional)</Text>
             <TextInput
+              accessibilityLabel="Endereço ou ponto de referência (opcional)"
               value={endereco}
               onChangeText={setEndereco}
               editable={!resolvendoEndereco}
-              style={[styles.input, enderecoState.invalid && styles.inputError]}
+              style={styles.input}
               placeholder="Ex: Rua dos Pinheiros, 220"
               placeholderTextColor={colors.textSoft}
             />
-            {enderecoState.invalid ? <Text style={styles.errorText}>{enderecoState.message}</Text> : null}
 
             {resolvendoEndereco ? (
               <View style={styles.addressStatusRow}>
                 <ActivityIndicator size="small" color={colors.secondary} />
-                <Text style={styles.addressStatusText}>Atualizando endereco a partir do pin...</Text>
+                <Text style={styles.addressStatusText}>Buscando o endereço do ponto marcado…</Text>
               </View>
             ) : null}
 
             <View style={styles.row}>
               <View style={styles.col}>
-                <Text style={styles.label}>Data</Text>
-                <ScalePressable style={[styles.inputButton, dataHoraState.invalid && styles.inputError]} onPress={() => openPicker("date")} pressedScale={0.985}>
-                  <Ionicons name="calendar-outline" size={16} color={colors.textSoft} />
-                  <Text style={styles.inputButtonText}>{data}</Text>
-                </ScalePressable>
+                <Text style={styles.label}>{Platform.OS === "web" ? "Data (AAAA-MM-DD)" : "Data"}</Text>
+                {Platform.OS === "web"
+                  ? <TextInput accessibilityLabel="Data (AAAA-MM-DD)" value={webDate} onChangeText={setWebDate} maxLength={10} style={[styles.input, dataHoraState.invalid && styles.inputError]} />
+                  : <ScalePressable accessibilityRole="button" accessibilityLabel={`Data: ${localizedDate(data)}`} style={[styles.inputButton, dataHoraState.invalid && styles.inputError]} onPress={() => openPicker("date")} pressedScale={0.985}>
+                    <Ionicons name="calendar-outline" size={16} color={colors.textSoft} />
+                    <Text style={styles.inputButtonText}>{localizedDate(data)}</Text>
+                  </ScalePressable>}
               </View>
               <View style={styles.col}>
-                <Text style={styles.label}>Hora</Text>
-                <ScalePressable style={[styles.inputButton, dataHoraState.invalid && styles.inputError]} onPress={() => openPicker("time")} pressedScale={0.985}>
-                  <Ionicons name="time-outline" size={16} color={colors.textSoft} />
-                  <Text style={styles.inputButtonText}>{hora}</Text>
-                </ScalePressable>
+                <Text style={styles.label}>{Platform.OS === "web" ? "Hora (HH:MM)" : "Hora"}</Text>
+                {Platform.OS === "web"
+                  ? <TextInput accessibilityLabel="Hora (HH:MM)" value={webTime} onChangeText={setWebTime} maxLength={5} style={[styles.input, dataHoraState.invalid && styles.inputError]} />
+                  : <ScalePressable accessibilityRole="button" accessibilityLabel={`Hora: ${hora}`} style={[styles.inputButton, dataHoraState.invalid && styles.inputError]} onPress={() => openPicker("time")} pressedScale={0.985}>
+                    <Ionicons name="time-outline" size={16} color={colors.textSoft} />
+                    <Text style={styles.inputButtonText}>{hora}</Text>
+                  </ScalePressable>}
               </View>
             </View>
             {dataHoraState.invalid ? <Text style={styles.errorText}>{dataHoraState.message}</Text> : null}
             <Text style={styles.label}>Fuso horário do local do encontro</Text>
-            <View style={styles.chipsRow}>{eventTimeZones.map((zone) => <ScalePressable key={zone.id} onPress={() => setTimeZoneId(zone.id)} style={[styles.chip, timeZoneId === zone.id && styles.chipActive]}><Text style={[styles.chipText, timeZoneId === zone.id && styles.chipTextActive]}>{zone.label}</Text></ScalePressable>)}</View>
+            <View style={styles.chipsRow}>{eventTimeZones.map((zone) => <ScalePressable key={zone.id} accessibilityRole="button" accessibilityState={{ selected: timeZoneId === zone.id }} onPress={() => setTimeZoneId(zone.id)} style={[styles.chip, timeZoneId === zone.id && styles.chipActive]}><Text style={[styles.chipText, timeZoneId === zone.id && styles.chipTextActive]}>{zone.label}</Text></ScalePressable>)}</View>
           </Animated.View>
 
           <Animated.View style={[styles.sectionCard, sectionThreeAnimation]}>
-            <Text style={styles.sectionTitle}>Formato e comunidades</Text>
-            <Text style={styles.sectionDescription}>Defina o tipo do encontro e marque as comunidades que combinam com ele.</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Formato do encontro</Text>
 
             <Text style={styles.label}>Quantidade de pessoas</Text>
             <TextInput accessibilityLabel="Quantidade de pessoas incluindo o organizador" keyboardType="number-pad" value={capacityText} onChangeText={setCapacityText} style={styles.input} />
-            {!capacityValid ? <Text style={styles.errorText}>{`Escolha de 2 a ${maxEventCapacity} pessoas.`}</Text> : null}
-            <View style={styles.capacityInfoCard}>
-              <Ionicons name="people-outline" size={16} color={colors.secondary} />
-              <Text style={styles.capacityInfoText}>
-                Inclua você na quantidade total. O encontro permite de 2 a {maxEventCapacity} pessoas.
-              </Text>
-            </View>
-
+            <Text style={styles.fieldHint}>Inclua você na contagem. Limite: {maxEventCapacity} pessoas.</Text>
+            {!capacityValid && submitAttempted && <Text style={styles.errorText}>{fieldErrors.capacity}</Text>}
             <Text style={styles.label}>Emoji do encontro no mapa</Text>
             <EventEmojiPicker value={pinEmoji} onChange={setPinEmoji} />
+            {fieldErrors.pinEmoji && submitAttempted && <Text style={styles.errorText}>{fieldErrors.pinEmoji}</Text>}
             <Text style={styles.label}>Tipo</Text>
             <View style={styles.chipsRow}>
               {tipos.map((item) => (
-                <ScalePressable key={item} onPress={() => setTipo(item)} style={[styles.chip, tipo === item && styles.chipActive]} pressedScale={0.96}>
+                <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: tipo === item }} onPress={() => setTipo(item)} style={[styles.chip, tipo === item && styles.chipActive]} pressedScale={0.96}>
                   <Text style={[styles.chipText, tipo === item && styles.chipTextActive]}>{labelsTipo[item]}</Text>
                 </ScalePressable>
               ))}
@@ -784,6 +729,8 @@ export default function CriarEncontro() {
                 return (
                   <ScalePressable
                     key={tag}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: selected }}
                     onPress={() =>
                       setComunidadeTags((prev) =>
                         prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
@@ -804,45 +751,87 @@ export default function CriarEncontro() {
               {[{ label: "Público", value: false }, { label: "Privado", value: true }].map((option) => <ScalePressable key={option.label} accessibilityRole="button" accessibilityState={{ selected: isPrivate === option.value }} onPress={() => setIsPrivate(option.value)} style={[styles.chip, isPrivate === option.value && styles.chipActive]}><Text style={[styles.chipText, isPrivate === option.value && styles.chipTextActive]}>{option.label}</Text></ScalePressable>)}
             </View>
             <Text style={styles.fieldHint}>{isPrivate ? "O encontro aparece no mapa. Você aprova ou recusa cada solicitação." : "Pessoas podem entrar diretamente enquanto houver vagas."}</Text>
-            <Text style={styles.label}>Preco</Text>
+            <Text style={styles.label}>Preço</Text>
             <View style={styles.chipsRow}>
               {precos.map((item) => (
-                <ScalePressable key={item} onPress={() => setPreco(item)} style={[styles.chip, preco === item && styles.chipActive]} pressedScale={0.96}>
+                <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: preco === item }} onPress={() => setPreco(item)} style={[styles.chip, preco === item && styles.chipActive]} pressedScale={0.96}>
                   <Text style={[styles.chipText, preco === item && styles.chipTextActive]}>{labelsPreco[item]}</Text>
                 </ScalePressable>
               ))}
             </View>
           </Animated.View>
 
-          <Animated.View style={[styles.submitCard, submitAnimation]}>
-            <View style={styles.submitSummary}>
-              <Text style={styles.submitSummaryTitle}>Pronto para publicar?</Text>
-              <Text style={styles.submitSummaryText}>
-                {isFormValid
-                  ? "Seu encontro esta redondo. Agora e so publicar."
-                  : "Se faltar algo, eu vou te mostrar exatamente onde ajustar antes de publicar."}
-              </Text>
-              <View style={styles.submitStatusRow}>
-                <Ionicons
-                  name={isFormValid ? "checkmark-circle" : "flash-outline"}
-                  size={15}
-                  color={isFormValid ? colors.accent : colors.white}
-                />
-                <Text style={styles.submitStatusText}>
-                  {isFormValid ? "Fluxo validado com sucesso." : "Revise os destaques em vermelho antes de publicar."}
-                </Text>
+        </ScrollView>
+
+        {step === "review" && <ScrollView style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <Text style={styles.sectionDescription}>Veja o cartão e confira os dados antes de publicar.</Text>
+          <View style={styles.previewCard}>
+            <View style={styles.previewCover}>
+              <Image accessible={false} source={{ uri: coverPreview }} style={styles.previewImage} />
+              <View style={styles.previewBadge}>
+                <Text style={styles.previewBadgeText}>{pinEmoji}  {labelsTipo[tipo]}</Text>
               </View>
             </View>
-            <ScalePressable
-              style={[styles.saveButton, salvando && styles.saveButtonDisabled]}
-              onPress={() => void salvarEncontro()}
-              disabled={salvando}
-              pressedScale={0.97}
-            >
-              <Text style={styles.saveButtonText}>{salvando ? "Publicando..." : "Publicar encontro"}</Text>
-            </ScalePressable>
-          </Animated.View>
-        </ScrollView>
+            <View style={styles.previewBody}>
+              <View style={styles.chipsRow}>
+                <Text style={styles.previewPill}>{labelsPreco[preco]}</Text>
+                <Text style={styles.previewPill}>{isPrivate ? "Privado · requer aprovação" : "Público"}</Text>
+              </View>
+              <Text accessibilityRole="header" style={styles.previewTitle}>{titulo.trim()}</Text>
+              <Text numberOfLines={2} style={styles.previewText}>{descricao.trim()}</Text>
+              <View style={styles.chipsRow}>
+                {comunidadeTags.slice(0, 3).map((tag) => <Text key={tag} style={styles.previewTag}>{tag}</Text>)}
+              </View>
+              <View style={styles.previewDetail}>
+                <Ionicons name="calendar-outline" size={17} color={colors.secondary} />
+                <Text style={styles.previewText}>{localizedDate(data)} às {hora} · {zoneLabel}</Text>
+              </View>
+              <View style={styles.previewDetail}>
+                <Ionicons name="location-outline" size={17} color={colors.secondary} />
+                <Text style={styles.previewText}>{[bairro.trim(), cidade.trim()].filter(Boolean).join(", ")}</Text>
+              </View>
+              <View style={styles.previewFooter}>
+                <Text style={styles.previewText}>Com {session.user?.fullName ?? "você"}</Text>
+                <Text style={styles.previewPill}>{capacity - 1} {capacity === 2 ? "vaga" : "vagas"}</Text>
+              </View>
+            </View>
+          </View>
+          <View style={styles.sectionCard}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Antes de publicar</Text>
+            <Text style={styles.sectionDescription}>{isPrivate ? "O encontro aparece no mapa. Você aprova ou recusa as solicitações de participação." : "Qualquer pessoa pode entrar enquanto houver vagas."}</Text>
+            <Text style={styles.sectionDescription}>Local marcado: {endereco.trim() || "ponto no mapa"}</Text>
+            {fotos.length > 0 && <Text style={styles.sectionDescription}>Fotos selecionadas: {fotos.length}</Text>}
+          </View>
+          {publishError && <View style={styles.validation}><Text accessibilityRole="alert" style={styles.validationTitle}>{publishError}</Text></View>}
+        </ScrollView>}
+        {step === "done" && <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
+          <View style={styles.sectionCard}>
+            <Ionicons name="checkmark-circle" size={34} color={colors.secondary} />
+            <Text accessibilityLiveRegion="polite" style={styles.sectionTitle}>Tudo pronto!</Text>
+            <Text style={styles.sectionDescription}>Seu encontro foi publicado. Você pode acompanhá-lo em Meus encontros.</Text>
+          </View>
+        </ScrollView>}
+
+        <View style={styles.actionFooter}>
+          {step === "review" && !createdEventId && <Pressable accessibilityRole="button" style={styles.backToForm} disabled={salvando} onPress={() => setStep("form")}>
+            <Text style={styles.inputButtonText}>Voltar e editar</Text>
+          </Pressable>}
+          {step === "review" && createdEventId && !salvando && <Pressable accessibilityRole="button" style={styles.backToForm} onPress={() => router.replace("/tabs/locais")}>
+            <Text style={styles.inputButtonText}>Ir para Meus encontros</Text>
+          </Pressable>}
+          <ScalePressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: salvando || resolvendoEndereco, busy: salvando || resolvendoEndereco }}
+            style={[styles.saveButton, (salvando || resolvendoEndereco) && styles.saveButtonDisabled]}
+            disabled={salvando || resolvendoEndereco}
+            onPress={step === "form" ? reviewEvent : step === "review" ? () => void salvarEncontro() : () => router.replace("/tabs/locais")}
+            pressedScale={0.98}
+          >
+            {salvando && <ActivityIndicator color={colors.onAction} />}
+            <Text style={styles.saveButtonText}>{step === "form" ? "Revisar encontro" : step === "done" ? "Abrir Meus encontros" : salvando ? (createdEventId ? "Enviando fotos..." : "Publicando...") : createdEventId ? "Tentar enviar fotos novamente" : "Publicar encontro"}</Text>
+            {!salvando && <Ionicons name={step === "review" ? "checkmark" : "arrow-forward"} size={18} color={colors.onAction} />}
+          </ScalePressable>
+        </View>
       </KeyboardAvoidingView>
 
       {pickerMode ? (
@@ -854,7 +843,7 @@ export default function CriarEncontro() {
         />
       ) : null}
 
-      <Modal visible={mapaAberto} animationType="slide" onRequestClose={() => setMapaAberto(false)}>
+      {mapaAberto && <Modal visible animationType="slide" onRequestClose={() => setMapaAberto(false)}>
         <SafeAreaView style={styles.mapModalContainer}>
           <MapView
             ref={mapRef}
@@ -884,7 +873,7 @@ export default function CriarEncontro() {
                 </View>
               </View>
 
-              <View style={styles.searchPanel}>
+              {Platform.OS !== "web" && <View style={styles.searchPanel}>
                 <View style={styles.searchInputWrap}>
                   <ScalePressable accessibilityRole="button" accessibilityLabel="Pesquisar endereço" onPress={() => void handleSearchPlaces()}><Ionicons name="search" size={20} color={colors.secondary} /></ScalePressable>
                   <TextInput
@@ -937,7 +926,7 @@ export default function CriarEncontro() {
                     })}
                   </ScrollView>
                 ) : null}
-              </View>
+              </View>}
             </View>
 
             <View style={styles.mapFloatingActions}>
@@ -962,13 +951,13 @@ export default function CriarEncontro() {
               Segure e arraste o pin ou toque no ponto desejado. Depois, confirme o local.
             </Text>
             <View style={styles.mapSheetActions}>
-              <Pressable style={styles.primaryActionButton} onPress={() => void confirmMapSelection()}>
+              <Pressable accessibilityRole="button" style={styles.primaryActionButton} onPress={() => void confirmMapSelection()}>
                 <Text style={styles.primaryActionButtonText}>Confirmar local</Text>
               </Pressable>
             </View>
           </View>
         </SafeAreaView>
-      </Modal>
+      </Modal>}
     </SafeAreaView>
   );
 }
@@ -987,6 +976,9 @@ function createStyles() {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: 640,
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 6,
@@ -995,9 +987,9 @@ function createStyles() {
     flex: 1,
   },
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 16,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
@@ -1017,174 +1009,11 @@ function createStyles() {
   },
   content: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 20,
     gap: 14,
-  },
-  coverCard: {
-    height: 214,
-    borderRadius: 24,
-    overflow: "hidden",
-    backgroundColor: colors.surfaceMuted,
-    ...shadows.card,
-  },
-  coverPreview: {
     width: "100%",
-    height: "100%",
-  },
-  coverOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: colors.overlay,
-  },
-  coverContent: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    bottom: 16,
-    gap: 8,
-  },
-  coverEditButton: {
-    position: "absolute",
-    top: 14,
-    right: 14,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.94)",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 2,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.6)",
-  },
-  coverBadge: {
-    alignSelf: "flex-start",
-    borderRadius: 999,
-    backgroundColor: "rgba(255,255,255,0.2)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.36)",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  coverBadgeText: {
-    color: colors.white,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  coverTitle: {
-    color: colors.white,
-    fontSize: 26,
-    lineHeight: 31,
-    fontWeight: "800",
-  },
-  coverMeta: {
-    color: "rgba(255,255,255,0.88)",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  coverStatsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  coverStatChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: 999,
-    backgroundColor: "rgba(255,255,255,0.14)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.24)",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  coverStatText: {
-    color: colors.white,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  progressCard: {
-    borderRadius: 18,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 14,
-    flexDirection: "row",
-    gap: 10,
-    alignItems: "flex-start",
-    ...shadows.card,
-  },
-  progressIcon: {
-    marginTop: 1,
-  },
-  progressContent: {
-    flex: 1,
-    gap: 4,
-  },
-  progressTitle: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  progressText: {
-    color: colors.textMuted,
-    lineHeight: 19,
-    fontSize: 13,
-  },
-  progressBarTrack: {
-    marginTop: 2,
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: colors.surfaceMuted,
-    overflow: "hidden",
-  },
-  progressBarFill: {
-    height: "100%",
-    borderRadius: 999,
-    backgroundColor: colors.secondary,
-  },
-  progressMetaRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-  progressMetaText: {
-    color: colors.textSoft,
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  pendingChipsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  pendingChip: {
-    borderRadius: 999,
-    backgroundColor: colors.secondarySoft,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  pendingChipText: {
-    color: colors.secondary,
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  successPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 6,
-    borderRadius: 999,
-    backgroundColor: colors.accentSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  successPillText: {
-    color: colors.accent,
-    fontSize: 11,
-    fontWeight: "700",
+    maxWidth: 640,
+    alignSelf: "center",
   },
   sectionCard: {
     borderRadius: 20,
@@ -1242,80 +1071,12 @@ function createStyles() {
     gap: 8,
   },
   inputButtonText: {
+    flexShrink: 1,
     color: colors.text,
     fontWeight: "600",
   },
-  locationPickerCard: {
-    marginTop: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceAlt,
-    padding: 12,
-    gap: 10,
-  },
-  locationPickerHeader: {
-    gap: 12,
-  },
-  locationHighlights: {
-    gap: 8,
-  },
-  locationHighlightCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderRadius: 12,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-  },
-  locationHighlightText: {
-    flex: 1,
-    color: colors.textMuted,
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: "600",
-  },
-  locationPickerCopy: {
-    gap: 4,
-  },
-  locationPickerTitle: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  locationPickerText: {
-    color: colors.textMuted,
-    lineHeight: 18,
-    fontSize: 12,
-  },
-  mapButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    backgroundColor: colors.action,
-  },
-  mapButtonText: {
-    color: colors.onAction,
-    fontWeight: "700",
-    fontSize: 13,
-  },
-  locationSummary: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  locationSummaryText: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: "600",
-  },
+  mapButton: { minHeight: 48, borderRadius: 14, padding: 12, gap: 8, flexDirection: "row", alignItems: "center", backgroundColor: colors.secondarySoft, borderWidth: 1, borderColor: colors.border },
+  locationLabel: { color: colors.text, flex: 1, fontWeight: "700" },
   addressStatusRow: {
     marginTop: 8,
     flexDirection: "row",
@@ -1344,88 +1105,9 @@ function createStyles() {
     gap: 8,
     marginBottom: 4,
   },
-  planList: {
-    gap: 10,
-    marginTop: 2,
-    marginBottom: 6,
-  },
-  planCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.backgroundSoft,
-    padding: 14,
-    gap: 6,
-  },
-  planCardActive: {
-    borderColor: colors.secondary,
-    backgroundColor: colors.secondarySoft,
-  },
-  planHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-  planName: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  planNameActive: {
-    color: colors.secondary,
-  },
-  planBadge: {
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-  },
-  planBadgeActive: {
-    backgroundColor: colors.surface,
-  },
-  planBadgeLocked: {
-    backgroundColor: colors.surfaceMuted,
-  },
-  planBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  planBadgeTextActive: {
-    color: colors.secondary,
-  },
-  planBadgeTextLocked: {
-    color: colors.textMuted,
-  },
-  planCapacity: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: "800",
-  },
-  planCapacityActive: {
-    color: colors.secondary,
-  },
-  planDescription: {
-    color: colors.textMuted,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  capacityInfoCard: {
-    flexDirection: "row",
-    gap: 8,
-    alignItems: "flex-start",
-    borderRadius: 14,
-    backgroundColor: colors.surfaceAlt,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
-  },
-  capacityInfoText: {
-    flex: 1,
-    color: colors.textMuted,
-    fontSize: 12,
-    lineHeight: 18,
-  },
   chip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 999,
@@ -1450,6 +1132,9 @@ function createStyles() {
   },
   saveButton: {
     minHeight: 50,
+    padding: 10,
+    flexDirection: "row",
+    gap: 8,
     borderRadius: 14,
     backgroundColor: colors.action,
     alignItems: "center",
@@ -1459,43 +1144,31 @@ function createStyles() {
     opacity: 0.7,
   },
   saveButtonText: {
+    flexShrink: 1,
+    textAlign: "center",
     color: colors.onAction,
     fontSize: 15,
     fontWeight: "700",
   },
-  submitCard: {
-    borderRadius: 22,
-    backgroundColor: colors.text,
-    padding: 16,
-    gap: 12,
-    ...shadows.card,
-  },
-  submitSummary: {
-    gap: 4,
-  },
-  submitSummaryTitle: {
-    color: colors.white,
-    fontSize: 17,
-    fontWeight: "700",
-  },
-  submitSummaryText: {
-    color: "rgba(255,255,255,0.74)",
-    lineHeight: 19,
-    fontSize: 13,
-  },
-  submitStatusRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 2,
-  },
-  submitStatusText: {
-    flex: 1,
-    color: "rgba(255,255,255,0.86)",
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: "600",
-  },
+  hidden: { display: "none" },
+  validation: { borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.surface, borderRadius: 14, padding: 14, gap: 5 },
+  validationTitle: { color: colors.danger, fontWeight: "700", lineHeight: 21 },
+  photoButton: { alignItems: "center", flexDirection: "row", gap: 8, minHeight: 46, paddingHorizontal: 12, marginTop: 4, borderRadius: 14, borderColor: colors.border, borderWidth: 1, backgroundColor: colors.surfaceAlt },
+  clearPhotos: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", paddingHorizontal: 10 },
+  previewCard: { borderRadius: 22, overflow: "hidden", borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  previewCover: { height: 165, backgroundColor: colors.secondarySoft },
+  previewImage: { width: "100%", height: "100%" },
+  previewBadge: { position: "absolute", left: 14, top: 14, backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 6 },
+  previewBadgeText: { color: colors.text, fontWeight: "800", fontSize: 13 },
+  previewBody: { padding: 16, gap: 10 },
+  previewTitle: { color: colors.text, fontSize: 23, fontWeight: "800" },
+  previewText: { color: colors.textMuted, fontSize: 14, lineHeight: 21, flexShrink: 1 },
+  previewPill: { backgroundColor: colors.secondarySoft, color: colors.text, fontSize: 13, fontWeight: "700", borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5, maxWidth: "100%" },
+  previewTag: { backgroundColor: colors.surfaceAlt, color: colors.text, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12, maxWidth: "100%" },
+  previewDetail: { flexDirection: "row", alignItems: "center", gap: 8 },
+  previewFooter: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 },
+  actionFooter: { alignSelf: "center", width: "100%", maxWidth: 640, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10, backgroundColor: colors.background, borderTopWidth: 1, borderTopColor: colors.border },
+  backToForm: { minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
   mapModalContainer: {
     flex: 1,
     backgroundColor: colors.background,

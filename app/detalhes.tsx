@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Animated, Dimensions, Image, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Animated, Image, Linking, Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuthSession } from "./data/authStore";
 import ScalePressable from "./components/ScalePressable";
-import SkeletonBlock from "./components/SkeletonBlock";
 import EventEditor from "./components/EventEditor";
 import EventParticipants from "./components/EventParticipants";
 import AttendanceWord from "./components/AttendanceWord";
@@ -13,20 +12,16 @@ import LegacyAttendanceWord from "./components/LegacyAttendanceWord";
 import PrivateParticipation from "./components/PrivateParticipation";
 import { cancelEncontro, joinEncontro, leaveEncontro, loadEncontroById, useEncontros, useEncontrosStatus } from "./data/encontrosStore";
 import { type EncontroTipo } from "./data/mockEncontros";
-import AvaliacaoInfo, { getMedalhaAvaliacao } from "./components/AvaliacaoInfo";
+import AvaliacaoInfo from "./components/AvaliacaoInfo";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
 import { friendsZoneTheme, useThemeSettings } from "./theme";
 import { fetchEventPhotos } from "./services/friendZoneApi";
 import { googleMapsDirectionsUrl } from "../src/utils/directions";
+import { formatEventSlot, getEventDetailsPresentation } from "../src/utils/eventDetailsPresentation";
 
 const tipoLabel: Record<EncontroTipo, string> = {
-  esporte: "Esporte",
-  networking: "Networking",
-  games: "Games",
-  musica: "Musica",
-  cafe: "Cafe",
+  esporte: "Esporte", networking: "Networking", games: "Games", musica: "Música", cafe: "Café",
 };
-
 const fallbackImageByTipo: Record<EncontroTipo, string> = {
   esporte: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1200&q=80",
   networking: "https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80",
@@ -38,565 +33,239 @@ const fallbackImageByTipo: Record<EncontroTipo, string> = {
 export default function Detalhes() {
   useThemeSettings();
   const styles = createStyles();
-  const heroAnimation = useEntranceAnimation({ delay: 40, distance: 18, scaleFrom: 0.995 });
-  const infoAnimation = useEntranceAnimation({ delay: 120, distance: 24, scaleFrom: 0.99 });
-  const contentAnimation = useEntranceAnimation({ delay: 200, distance: 28, scaleFrom: 0.99 });
-  const ctaAnimation = useEntranceAnimation({ delay: 290, distance: 28, scaleFrom: 0.99 });
-  const insets = useSafeAreaInsets();
+  const colors = friendsZoneTheme.colors;
+  const motion = useEntranceAnimation({ duration: 320, distance: 10, scaleFrom: 1 });
+  const width = Math.min(useWindowDimensions().width, 640);
   const voltar = () => router.canGoBack() ? router.back() : router.replace("/tabs");
   const session = useAuthSession();
   const encontros = useEncontros();
   const { isLoading, isInitialized } = useEncontrosStatus();
-  const params = useLocalSearchParams<{ id?: string; nome?: string; tipo?: string; descricao?: string }>();
+  const { id } = useLocalSearchParams<{ id?: string }>();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [photos, setPhotos] = useState<string[]>([]);
-  useEffect(() => { let active = true; setPhotos([]); if (params.id) void fetchEventPhotos(params.id).then((items) => { if (active) setPhotos(items); }).catch(() => {}); return () => { active = false; }; }, [params.id]);
+  const [checkedId, setCheckedId] = useState<string | null>(null);
+  const [cancelId, setCancelId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ eventId: string; text: string } | null>(null);
+  const [photos, setPhotos] = useState<{ eventId: string; items: string[] } | null>(null);
+  const busy = useRef(false);
+  const encontro = encontros.find((item) => item.id === id);
+  const currentPhotos = photos?.eventId === id ? photos?.items ?? [] : [];
 
-  const encontro = encontros.find((item) => item.id === params.id);
+  useEffect(() => {
+    let active = true;
+    if (id && session.accessToken) void fetchEventPhotos(id).then((items) => {
+      if (active) setPhotos({ eventId: id, items });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [id, session.accessToken]);
 
   useFocusEffect(useCallback(() => {
-    if (params.id && session.accessToken) {
-      void loadEncontroById(params.id);
-    }
-  }, [params.id, session.accessToken]));
+    let active = true;
+    if (id && session.accessToken) void loadEncontroById(id).finally(() => { if (active) setCheckedId(id); });
+    return () => { active = false; };
+  }, [id, session.accessToken]));
 
-  if ((!isInitialized || isLoading) && !encontro) {
-    return (
-      <View style={styles.loadingContainer}>
-        <Animated.View style={[styles.loadingSkeletonWrap, heroAnimation]}>
-          <SkeletonBlock style={styles.loadingHero} />
-          <View style={styles.loadingContent}>
-            <View style={styles.loadingBadges}>
-              <SkeletonBlock style={styles.loadingBadge} />
-              <SkeletonBlock style={[styles.loadingBadge, styles.loadingBadgeShort]} />
-            </View>
-            <SkeletonBlock style={styles.loadingTitle} />
-            <SkeletonBlock style={styles.loadingSubtitle} />
-            <SkeletonBlock style={styles.loadingCard} />
-            <SkeletonBlock style={styles.loadingTextLine} />
-            <SkeletonBlock style={[styles.loadingTextLine, styles.loadingTextLineShort]} />
-          </View>
-        </Animated.View>
-        <ActivityIndicator size="small" color={friendsZoneTheme.colors.secondary} />
-        <Text style={styles.loadingText}>Carregando encontro...</Text>
-      </View>
-    );
-  }
+  const header = <View style={styles.header}>
+    <ScalePressable accessibilityRole="button" accessibilityLabel="Voltar" style={styles.back} onPress={voltar}>
+      <Ionicons name="arrow-back" size={21} color={colors.text} />
+    </ScalePressable>
+    <Text style={styles.headerTitle}>Detalhes do encontro</Text>
+  </View>;
 
   if (!encontro) {
-    return (
-      <View style={styles.emptyContainer}>
-        <Text style={styles.emptyTitle}>Encontro nao encontrado</Text>
-        <Text style={styles.emptyText}>Esse encontro pode ter sido removido da lista local.</Text>
-        <ScalePressable style={styles.backButton} onPress={voltar} pressedScale={0.97}>
-          <Text style={styles.backButtonText}>Voltar</Text>
-        </ScalePressable>
+    const pending = !isInitialized || isLoading || Boolean(id && session.accessToken && checkedId !== id);
+    return <SafeAreaView style={styles.container}>
+      {header}
+      <View style={styles.empty} accessibilityLiveRegion="polite">
+        {pending && <ActivityIndicator color={colors.primary} />}
+        <Text style={styles.sectionTitle}>{pending ? "Carregando encontro…" : "Encontro não encontrado"}</Text>
+        {!pending && <Text style={styles.muted}>Ele pode ter sido removido ou não estar mais disponível.</Text>}
       </View>
-    );
+    </SafeAreaView>;
   }
 
-  const vagasRestantes = encontro.capacidade - encontro.participantes;
-  const unavailable = encontro.state === "cancelled" || encontro.state === "started" || (encontro.startsAtUtc ? Date.parse(encontro.startsAtUtc) <= Date.now() : false);
-  const imageSource = encontro.imagemUrl || fallbackImageByTipo[encontro.tipo];
-  const medalha = getMedalhaAvaliacao(encontro.nota, encontro.totalAvaliacoes);
+  const details = getEventDetailsPresentation(encontro);
+  const url = details.locationVisible ? googleMapsDirectionsUrl(encontro.latitude, encontro.longitude) : null;
+  const photosToShow = currentPhotos.length ? currentPhotos : [encontro.imagemUrl || fallbackImageByTipo[encontro.tipo]].filter(Boolean);
+  const local = [encontro.bairro, encontro.cidade].filter(Boolean).join(" · ");
+  const isOwner = Boolean(encontro.isOwner);
+  const isJoined = Boolean(encontro.isJoined);
+  const showManagement = isOwner || (isJoined && !details.unavailable);
 
   async function openDirections() {
-    if (!encontro) return;
-    const url = googleMapsDirectionsUrl(encontro.latitude, encontro.longitude);
-    if (!url) {
-      Alert.alert("Local indisponível", "Não foi possível identificar o ponto deste encontro no mapa.");
-      return;
-    }
-    try {
-      await Linking.openURL(url);
-    } catch {
-      Alert.alert("Não foi possível abrir o Google Maps", "Tente novamente ou verifique se há um navegador disponível no aparelho.");
-    }
+    if (!url || !encontro) return;
+    try { await Linking.openURL(url); }
+    catch { setFeedback({ eventId: encontro.id, text: "Não foi possível abrir o Google Maps. Tente novamente." }); }
   }
 
-  async function handleJoinToggle() {
-    if (!params.id || !encontro) {
-      return;
-    }
-
-    if (!session.user) {
-      Alert.alert("Sessao expirada", "Entre novamente para participar do encontro.");
-      router.replace("/login");
-      return;
-    }
-
+  async function changeParticipation(shouldJoin: boolean) {
+    if (!encontro || busy.current) return;
+    if (!session.user) { router.replace("/login"); return; }
+    busy.current = true;
+    setIsSubmitting(true);
+    setFeedback(null);
     try {
-      setIsSubmitting(true);
-      if (encontro.isJoined) {
-        await leaveEncontro(params.id);
-      } else {
-        await joinEncontro(params.id);
-      }
+      if (shouldJoin) await joinEncontro(encontro.id);
+      else await leaveEncontro(encontro.id);
     } catch (error) {
-      Alert.alert(
-        "Nao foi possivel atualizar sua participacao",
-        error instanceof Error ? error.message : "Tente novamente."
-      );
+      setFeedback({ eventId: encontro.id, text: error instanceof Error ? error.message : "Não foi possível atualizar a participação." });
     } finally {
+      busy.current = false;
       setIsSubmitting(false);
     }
   }
 
-  function confirmCancellation() {
-    if (!encontro?.version) return;
-    const selected = encontro;
-    Alert.alert("Cancelar encontro?", "Os participantes serão avisados do cancelamento.", [
-      { text: "Voltar", style: "cancel" },
-      { text: "Cancelar encontro", style: "destructive", onPress: () => {
-        setIsSubmitting(true);
-        void cancelEncontro(selected.id, selected.version!).catch((error: unknown) => {
-          Alert.alert("Cancelamento", error instanceof Error ? error.message : "Não foi possível cancelar.");
-        }).finally(() => setIsSubmitting(false));
-      } },
-    ]);
+  async function cancelSelectedEvent() {
+    if (!encontro?.version || busy.current || cancelId !== encontro.id) return;
+    const { id, version } = encontro;
+    setCancelId(null);
+    busy.current = true;
+    setIsSubmitting(true);
+    setFeedback(null);
+    try { await cancelEncontro(id, version); }
+    catch (error) { setFeedback({ eventId: id, text: error instanceof Error ? error.message : "Não foi possível cancelar." }); }
+    finally { busy.current = false; setIsSubmitting(false); }
   }
 
-  return (
-    <View style={styles.container}>
-      {editing && encontro.isOwner ? <EventEditor event={encontro} onClose={() => { setEditing(false); void loadEncontroById(encontro.id); }} onSaved={() => setEditing(false)} /> : null}
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <Animated.View style={[styles.heroContainer, heroAnimation]}>
-          {photos.length ? <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={photos.length > 1}>{photos.map((photo) => <Image key={photo} source={{ uri: photo }} style={styles.heroImage} />)}</ScrollView> : <Image source={{ uri: imageSource }} style={styles.heroImage} />}
-</Animated.View>
-
-        <View style={styles.content}>
-          <Animated.View style={infoAnimation}>
-            <View style={styles.badges}>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{tipoLabel[encontro.tipo]}</Text>
-              </View>
-              {encontro.isPrivate ? <View style={styles.badge}><Text style={styles.badgeText}>Privado · aprovação necessária</Text></View> : null}
-              <View style={[styles.badge, encontro.preco === "gratis" ? styles.freeBadge : styles.paidBadge]}>
-                <Text style={[styles.badgeText, encontro.preco === "gratis" ? styles.freeText : styles.paidText]}>
-                  {encontro.preco === "gratis" ? "Gratis" : "Pago"}
-                </Text>
-              </View>
-            </View>
-
-            <Text style={styles.title}>{encontro.titulo}</Text>
-            <Text style={styles.subtitle}>{`Friend: ${encontro.anfitriao}`}</Text>
-            {encontro.codigo ? (
-              <View style={styles.codeChip}>
-                <Ionicons name="qr-code-outline" size={14} color={friendsZoneTheme.colors.primary} />
-                <Text style={styles.codeChipText}>{`Codigo do encontro: ${encontro.codigo}`}</Text>
-              </View>
-            ) : encontro.isOwner && encontro.state !== "cancelled" ? <LegacyAttendanceWord eventId={encontro.id} onSaved={() => void loadEncontroById(encontro.id)} /> : null}
-            <View style={styles.ratingRow}>
-              <AvaliacaoInfo nota={encontro.nota} totalAvaliacoes={encontro.totalAvaliacoes} />
-              {medalha && (
-                <View style={styles.medalhaChip}>
-                  <Text style={styles.medalhaText}>{medalha}</Text>
-                </View>
-              )}
-            </View>
-          </Animated.View>
-
-          <Animated.View style={[styles.infoCard, contentAnimation]}>
-            <View style={styles.infoRow}>
-              <Ionicons name="calendar-outline" size={16} color={friendsZoneTheme.colors.textMuted} />
-              <Text style={styles.infoText}>{`${encontro.data} às ${encontro.hora} (${encontro.timeZoneId ?? "horário do local"})`}</Text>
-            </View>
-            <View style={styles.infoRow}>
-              <Ionicons name="location-outline" size={16} color={friendsZoneTheme.colors.textMuted} />
-              <Text style={styles.infoText}>{`${encontro.bairro} - ${encontro.endereco}`}</Text>
-            </View>
-            <ScalePressable accessibilityRole="button" accessibilityLabel="Como chegar pelo Google Maps" style={styles.directionsButton} onPress={() => void openDirections()}>
-              <Ionicons name="navigate-outline" size={18} color={friendsZoneTheme.colors.secondary} />
-              <Text style={styles.directionsText}>Como chegar</Text>
-              <Ionicons name="open-outline" size={16} color={friendsZoneTheme.colors.secondary} />
-            </ScalePressable>
-            <View style={styles.infoRow}>
-              <Ionicons name="people-outline" size={16} color={friendsZoneTheme.colors.textMuted} />
-              <Text style={styles.infoText}>{`${encontro.participantes}/${encontro.capacidade} participantes`}</Text>
-            </View>
-            <EventParticipants eventId={encontro.id} canView={Boolean(encontro.isJoined || encontro.isOwner)} count={encontro.participantes} isOwner={encontro.isOwner} currentUserId={session.user?.id} onChanged={() => void loadEncontroById(encontro.id)} />
-            {encontro.isJoined && !encontro.isOwner && <AttendanceWord eventId={encontro.id} />}
-            <View style={styles.infoRow}>
-              <Ionicons
-                name={vagasRestantes > 0 ? "checkmark-circle-outline" : "close-circle-outline"}
-                size={16}
-                color={vagasRestantes > 0 ? "#0E8A44" : "#B42318"}
-              />
-              <Text style={[styles.infoText, vagasRestantes <= 0 && styles.warningText]}>
-                {vagasRestantes > 0 ? `${vagasRestantes} vagas disponiveis` : "Encontro lotado"}
-              </Text>
-            </View>
-          </Animated.View>
-
-          <Animated.View style={contentAnimation}>
-            <Text style={styles.sectionTitle}>Sobre o encontro</Text>
-            <Text style={styles.description}>{encontro.descricao}</Text>
-            <View style={styles.tagsRow}>
-              {encontro.comunidadeTags.map((tag) => (
-                <View key={tag} style={styles.tagChip}>
-                  <Text style={styles.tagText}>{tag}</Text>
-                </View>
-              ))}
-            </View>
-          </Animated.View>
-
-          <Animated.View style={[styles.ctaCard, ctaAnimation]}>
-            {encontro.isPrivate ? <PrivateParticipation eventId={encontro.id} isOwner={!!encontro.isOwner} isJoined={!!encontro.isJoined} unavailable={unavailable} full={vagasRestantes <= 0} onChanged={() => void loadEncontroById(encontro.id)} /> : null}
-            {encontro.isOwner ? (
-              <View>
-                <Text style={styles.ownerButtonText}>{unavailable ? "Este encontro não aceita mais alterações" : "Você está organizando este encontro"}</Text>
-                {!unavailable && encontro.version ? <ScalePressable style={[styles.ctaButton, styles.joinButton]} disabled={isSubmitting} onPress={() => setEditing(true)}><Text style={styles.ctaButtonText}>Editar encontro</Text></ScalePressable> : null}
-                {!unavailable && encontro.version ? <ScalePressable style={[styles.ctaButton, styles.leaveButton]} disabled={isSubmitting} onPress={confirmCancellation}>
-                  <Text style={styles.leaveButtonText}>{isSubmitting ? "Atualizando..." : "Cancelar encontro"}</Text>
-                </ScalePressable> : null}
-              </View>
-            ) : encontro.isPrivate && !encontro.isJoined ? null : (
-              <ScalePressable
-                style={[
-                  styles.ctaButton,
-                  encontro.isJoined ? styles.leaveButton : styles.joinButton,
-                  (vagasRestantes <= 0 || isSubmitting) && !encontro.isJoined && styles.ctaDisabled,
-                ]}
-                disabled={unavailable || (vagasRestantes <= 0 && !encontro.isJoined) || isSubmitting}
-                onPress={() => void handleJoinToggle()}
-                pressedScale={0.975}
-              >
-                <Text style={[styles.ctaButtonText, encontro.isJoined && styles.leaveButtonText]}>
-                  {unavailable ? (encontro.state === "cancelled" ? "Encontro cancelado" : "Encontro já iniciado") : isSubmitting
-                    ? "Atualizando..."
-                    : encontro.isJoined
-                      ? "Cancelar participacao"
-                      : vagasRestantes <= 0
-                        ? "Encontro lotado"
-                        : "Participar do encontro"}
-                </Text>
-              </ScalePressable>
-            )}
-            {(!encontro.isPrivate || encontro.isJoined || encontro.isOwner) ? <Text style={styles.ctaHint}>
-              {unavailable ? "Consulte o estado deste encontro em Meus encontros." : encontro.isJoined
-                ? "Sua vaga esta confirmada. Se sair agora, outra pessoa podera ocupar esse lugar."
-                : "Entre para aparecer em Meus encontros e acompanhar a organizacao com o host."}
-            </Text> : null}
-          </Animated.View>
+  return <SafeAreaView style={styles.container} edges={["top", "left", "right", "bottom"]}>
+    {header}
+    {editing && isOwner && <EventEditor event={encontro} onClose={() => { setEditing(false); void loadEncontroById(encontro.id); }} onSaved={() => setEditing(false)} />}
+    {cancelId === encontro.id && <Modal transparent visible animationType="none" onRequestClose={() => setCancelId(null)}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalCard} accessibilityViewIsModal>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Cancelar encontro?</Text>
+          <Text style={styles.muted}>Os participantes serão avisados do cancelamento.</Text>
+          <ScalePressable accessibilityRole="button" style={styles.primary} onPress={() => setCancelId(null)}><Text style={styles.primaryText}>Manter encontro</Text></ScalePressable>
+          <ScalePressable accessibilityRole="button" style={styles.secondary} onPress={() => void cancelSelectedEvent()}><Text style={styles.danger}>Confirmar cancelamento</Text></ScalePressable>
         </View>
-      </ScrollView>
-      <View style={[styles.heroBackPosition, { top: insets.top + 10 }]}>
-        <ScalePressable accessibilityRole="button" accessibilityLabel="Voltar" style={styles.heroBack} onPress={voltar} pressedScale={0.94}>
-          <Ionicons name="arrow-back" size={22} color="#0F172A" />
-        </ScalePressable>
       </View>
+    </Modal>}
+    <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+      <Animated.View style={[styles.content, motion]}>
+        <View style={styles.hero}>
+          <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={photosToShow.length > 1} scrollEnabled={photosToShow.length > 1}>
+            {photosToShow.map((photo) => <Image key={photo} source={{ uri: photo }} style={[styles.heroImage, { width }]} resizeMode="cover" />)}
+          </ScrollView>
+        </View>
+        <View style={styles.intro}>
+          <View style={styles.badges}>
+            <Text style={styles.badge}>{tipoLabel[encontro.tipo]}</Text>
+            <Text style={styles.badge}>{encontro.preco === "gratis" ? "Grátis" : "Pago"}</Text>
+            {encontro.isPrivate && <Text style={styles.badge}>Privado</Text>}
+          </View>
+          <Text accessibilityRole="header" style={styles.title}>{encontro.titulo}</Text>
+          <Text style={styles.muted}>Organizado por {encontro.anfitriao}</Text>
+        </View>
+        <View style={styles.card}>
+          <Info icon="calendar-outline" label="Quando" text={formatEventSlot(encontro.data, encontro.hora)} />
+          <View style={styles.separator} />
+          <Info icon="location-outline" label="Onde" text={details.locationVisible ? [encontro.endereco, local].filter(Boolean).join(" · ") || "Local a confirmar" : local ? `${local} · endereço após aprovação` : "Endereço após aprovação"} />
+          {url && details.showVisitorDirections && <ScalePressable
+            accessibilityRole="button"
+            accessibilityLabel="Como chegar"
+            accessibilityHint="Abre a rota no Google Maps sem confirmar participação."
+            style={styles.previewDirections}
+            onPress={() => void openDirections()}
+          >
+            <Ionicons name="navigate-outline" size={17} color={colors.text} />
+            <Text style={styles.previewDirectionsText}>Como chegar</Text>
+            <Ionicons name="open-outline" size={15} color={colors.textMuted} />
+          </ScalePressable>}
+          <View style={styles.separator} />
+          <Info icon={details.cancelled ? "close-circle-outline" : "people-outline"} label="Participação" text={details.availability} />
+        </View>
+        {isOwner && encontro.codigo && !details.cancelled ? <View style={[styles.card, styles.codeCard]}>
+          <Info icon="qr-code-outline" label="Código do encontro" text={encontro.codigo} selectable />
+        </View> : null}
+        {isOwner && !encontro.codigo && !details.cancelled && <LegacyAttendanceWord eventId={encontro.id} onSaved={() => void loadEncontroById(encontro.id)} />}
+        {isJoined && !isOwner && !details.cancelled && <AttendanceWord eventId={encontro.id} />}
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Sobre o encontro</Text>
+          <Text style={styles.description}>{encontro.descricao}</Text>
+          {encontro.comunidadeTags.length > 0 && <View style={styles.badges}>
+            {encontro.comunidadeTags.map((tag) => <Text key={tag} style={styles.badge}>{tag}</Text>)}
+          </View>}
+          {encontro.totalAvaliacoes > 0 && <AvaliacaoInfo nota={encontro.nota} totalAvaliacoes={encontro.totalAvaliacoes} />}
+        </View>
+        {details.isMember && <View style={styles.card}>
+          <EventParticipants eventId={encontro.id} canView count={encontro.participantes} isOwner={isOwner} currentUserId={session.user?.id} onChanged={() => void loadEncontroById(encontro.id)} />
+        </View>}
+        {showManagement && <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>{isOwner ? "Organização" : "Sua participação"}</Text>
+          {encontro.isPrivate && isOwner && <PrivateParticipation key={encontro.id} eventId={encontro.id} isOwner isJoined={isJoined} unavailable={details.unavailable} full={!details.slots} onChanged={() => void loadEncontroById(encontro.id)} />}
+          {isOwner && !details.unavailable && !!encontro.version ? <>
+            <ScalePressable accessibilityRole="button" style={styles.secondary} disabled={isSubmitting} onPress={() => setEditing(true)}><Text style={styles.secondaryText}>Editar encontro</Text></ScalePressable>
+            <ScalePressable accessibilityRole="button" style={styles.secondary} disabled={isSubmitting} onPress={() => setCancelId(encontro.id)}><Text style={styles.danger}>Cancelar encontro</Text></ScalePressable>
+          </> : !isOwner ? <ScalePressable accessibilityRole="button" style={styles.secondary} disabled={isSubmitting} onPress={() => void changeParticipation(false)}><Text style={styles.danger}>Cancelar participação</Text></ScalePressable> : details.unavailable && !encontro.isPrivate ? <Text style={styles.muted}>Este encontro não aceita mais alterações.</Text> : null}
+        </View>}
+      </Animated.View>
+    </ScrollView>
+    <View style={styles.footer}>
+      {feedback && feedback.eventId === encontro.id && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.danger}>{feedback.text}</Text>}
+      {details.action === "request" ? <PrivateParticipation key={encontro.id} eventId={encontro.id} isOwner={false} isJoined={false} unavailable={false} full={!details.slots} onChanged={() => void loadEncontroById(encontro.id)} />
+      : details.action === "join" ? <ScalePressable accessibilityRole="button" accessibilityLabel={isSubmitting ? "Confirmando…" : "Participar"} accessibilityState={{ busy: isSubmitting, disabled: isSubmitting }} disabled={isSubmitting} onPress={() => void changeParticipation(true)} style={[styles.primary, isSubmitting && styles.disabled]}>
+        <Ionicons name="person-add-outline" size={20} color={colors.onAction} /><Text style={styles.primaryText}>{isSubmitting ? "Confirmando…" : "Participar"}</Text>
+      </ScalePressable>
+      : details.action === "directions" ? <>
+        <View style={styles.confirmed} accessibilityLiveRegion="polite">
+          <Ionicons name="checkmark-circle-outline" size={17} color={colors.text} /><Text style={styles.confirmedText}>{isOwner ? "Você organiza este encontro" : "Sua vaga está confirmada"}</Text>
+        </View>
+        {url ? <ScalePressable accessibilityRole="button" accessibilityLabel="Como chegar" style={styles.primary} onPress={() => void openDirections()}>
+          <Ionicons name="navigate-outline" size={19} color={colors.onAction} /><Text style={styles.primaryText}>Como chegar</Text>
+        </ScalePressable> : <Text style={styles.muted}>Local indisponível no mapa.</Text>}
+      </> : <Text style={styles.footerStatus}>{details.availability}</Text>}
     </View>
-  );
+  </SafeAreaView>;
+}
+
+function Info({ icon, label, text, selectable }: { icon: keyof typeof Ionicons.glyphMap; label: string; text: string; selectable?: boolean }) {
+  const styles = createStyles();
+  return <View style={styles.info}>
+    <View style={styles.infoIcon}><Ionicons name={icon} size={18} color={friendsZoneTheme.colors.text} /></View>
+    <View style={styles.infoCopy}><Text style={styles.infoLabel}>{label}</Text><Text selectable={selectable} style={styles.infoText}>{text}</Text></View>
+  </View>;
 }
 
 function createStyles() {
+  const c = friendsZoneTheme.colors;
   return StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: friendsZoneTheme.colors.background,
-  },
-  heroContainer: {
-    position: "relative",
-  },
-  heroImage: {
-    width: Dimensions.get("window").width,
-    height: 260,
-    backgroundColor: "#E2E8F0",
-  },
-  heroBackPosition: { position: "absolute", left: 16, zIndex: 10 },
-  heroBack: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(255,248,242,0.95)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  content: {
-    marginTop: -14,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    backgroundColor: friendsZoneTheme.colors.background,
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 24,
-  },
-  badges: {
-    flexWrap: "wrap",
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 10,
-  },
-  badge: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: friendsZoneTheme.colors.primarySoft,
-  },
-  badgeText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: friendsZoneTheme.colors.primary,
-  },
-  freeBadge: {
-    backgroundColor: friendsZoneTheme.colors.accentSoft,
-  },
-  paidBadge: {
-    backgroundColor: friendsZoneTheme.colors.secondarySoft,
-  },
-  freeText: {
-    color: friendsZoneTheme.colors.accent,
-  },
-  paidText: {
-    color: friendsZoneTheme.colors.secondary,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "700",
-    color: friendsZoneTheme.colors.text,
-  },
-  subtitle: {
-    marginTop: 2,
-    fontSize: 14,
-    color: friendsZoneTheme.colors.textMuted,
-  },
-  codeChip: {
-    marginTop: 10,
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: 999,
-    backgroundColor: friendsZoneTheme.colors.primarySoft,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  codeChipText: {
-    color: friendsZoneTheme.colors.primary,
-    fontWeight: "700",
-    fontSize: 12,
-  },
-  ratingRow: {
-    marginTop: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  medalhaChip: {
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    backgroundColor: friendsZoneTheme.colors.warningSoft,
-    borderWidth: 1,
-    borderColor: "#F2C078",
-  },
-  medalhaText: {
-    fontSize: 11,
-    color: "#92400E",
-    fontWeight: "700",
-  },
-  infoCard: {
-    marginTop: 14,
-    backgroundColor: friendsZoneTheme.colors.surface,
-    borderRadius: 18,
-    padding: 12,
-    gap: 10,
-  },
-  infoRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  infoText: {
-    flex: 1,
-    color: friendsZoneTheme.colors.text,
-    fontSize: 14,
-  },
-  directionsButton: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: friendsZoneTheme.colors.secondarySoft,
-  },
-  directionsText: {
-    color: friendsZoneTheme.colors.secondary,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  warningText: {
-    color: "#B42318",
-    fontWeight: "600",
-  },
-  sectionTitle: {
-    marginTop: 16,
-    fontSize: 16,
-    fontWeight: "700",
-    color: friendsZoneTheme.colors.text,
-  },
-  description: {
-    marginTop: 6,
-    fontSize: 15,
-    lineHeight: 22,
-    color: friendsZoneTheme.colors.text,
-  },
-  tagsRow: {
-    marginTop: 10,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  tagChip: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: friendsZoneTheme.colors.secondarySoft,
-    borderWidth: 1,
-    borderColor: friendsZoneTheme.colors.border,
-  },
-  tagText: {
-    fontSize: 12,
-    color: friendsZoneTheme.colors.secondary,
-    fontWeight: "600",
-  },
-  ctaCard: {
-    marginTop: 18,
-    backgroundColor: friendsZoneTheme.colors.surface,
-    borderRadius: 18,
-    padding: 14,
-    gap: 10,
-  },
-  ctaButton: {
-    minHeight: 48,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 16,
-  },
-  joinButton: {
-    backgroundColor: friendsZoneTheme.colors.action,
-  },
-  leaveButton: {
-    backgroundColor: friendsZoneTheme.colors.secondarySoft,
-    borderWidth: 1,
-    borderColor: friendsZoneTheme.colors.border,
-  },
-  ownerButton: {
-    backgroundColor: friendsZoneTheme.colors.primarySoft,
-  },
-  ctaDisabled: {
-    opacity: 0.6,
-  },
-  ctaButtonText: {
-    color: friendsZoneTheme.colors.onAction,
-    fontWeight: "800",
-    fontSize: 15,
-  },
-  leaveButtonText: {
-    color: "#B42318",
-  },
-  ownerButtonText: {
-    color: friendsZoneTheme.colors.primary,
-    fontWeight: "700",
-    fontSize: 14,
-  },
-  ctaHint: {
-    color: friendsZoneTheme.colors.textMuted,
-    lineHeight: 19,
-    fontSize: 13,
-  },
-  emptyContainer: {
-    flex: 1,
-    backgroundColor: friendsZoneTheme.colors.background,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 24,
-    gap: 8,
-  },
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: friendsZoneTheme.colors.background,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    paddingHorizontal: 16,
-  },
-  loadingSkeletonWrap: {
-    width: "100%",
-    gap: 0,
-    borderRadius: 22,
-    overflow: "hidden",
-    backgroundColor: friendsZoneTheme.colors.surface,
-  },
-  loadingHero: {
-    width: "100%",
-    height: 260,
-    borderRadius: 0,
-  },
-  loadingContent: {
-    padding: 16,
-    gap: 12,
-  },
-  loadingBadges: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  loadingBadge: {
-    width: 96,
-    height: 28,
-    borderRadius: 999,
-  },
-  loadingBadgeShort: {
-    width: 74,
-  },
-  loadingTitle: {
-    width: "72%",
-    height: 26,
-  },
-  loadingSubtitle: {
-    width: "38%",
-    height: 16,
-  },
-  loadingCard: {
-    width: "100%",
-    height: 118,
-    borderRadius: 18,
-  },
-  loadingTextLine: {
-    width: "100%",
-    height: 14,
-  },
-  loadingTextLineShort: {
-    width: "58%",
-  },
-  loadingText: {
-    color: friendsZoneTheme.colors.textMuted,
-  },
-  emptyTitle: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: friendsZoneTheme.colors.text,
-  },
-  emptyText: {
-    color: friendsZoneTheme.colors.textMuted,
-    textAlign: "center",
-  },
-  backButton: {
-    marginTop: 6,
-    backgroundColor: friendsZoneTheme.colors.action,
-    borderRadius: 10,
-    minHeight: 40,
-    paddingHorizontal: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  backButtonText: {
-    color: friendsZoneTheme.colors.onAction,
-    fontWeight: "700",
-  },
-});
+    container: { flex: 1, backgroundColor: c.background },
+    header: { minHeight: 54, width: "100%", maxWidth: 640, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 5, flexDirection: "row", alignItems: "center", gap: 11 },
+    back: { width: 44, height: 44, borderRadius: 15, backgroundColor: c.surfaceMuted, alignItems: "center", justifyContent: "center" },
+    headerTitle: { fontSize: 15, fontWeight: "800", color: c.text, flexShrink: 1 },
+    scroll: { flex: 1 },
+    content: { width: "100%", maxWidth: 640, alignSelf: "center", gap: 13, paddingBottom: 22 },
+    hero: { overflow: "hidden", backgroundColor: c.surfaceMuted },
+    heroImage: { height: 166, backgroundColor: c.surfaceMuted },
+    intro: { gap: 5, paddingHorizontal: 16 },
+    badges: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    badge: { borderRadius: 16, backgroundColor: c.primarySoft, color: c.text, fontSize: 12, fontWeight: "700", paddingHorizontal: 10, paddingVertical: 5 },
+    title: { fontSize: 28, fontWeight: "800", color: c.text, letterSpacing: -0.6 },
+    muted: { fontSize: 14, lineHeight: 20, color: c.textMuted, flexShrink: 1 },
+    card: { marginHorizontal: 16, padding: 13, gap: 9, borderRadius: 20, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface },
+    codeCard: { backgroundColor: c.primarySoft },
+    info: { flexDirection: "row", alignItems: "center", gap: 10 },
+    infoIcon: { width: 36, height: 36, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: c.surfaceMuted },
+    infoCopy: { flex: 1, gap: 2 },
+    infoLabel: { color: c.textMuted, fontSize: 12 },
+    infoText: { color: c.text, fontSize: 14, fontWeight: "700", lineHeight: 19 },
+    previewDirections: { alignSelf: "flex-start", minHeight: 44, flexDirection: "row", alignItems: "center", gap: 7, borderWidth: 1, borderColor: c.border, borderRadius: 12, backgroundColor: c.surfaceAlt, paddingHorizontal: 10, paddingVertical: 7, maxWidth: "100%" },
+    previewDirectionsText: { color: c.text, fontSize: 13, fontWeight: "800", flexShrink: 1 },
+    separator: { height: 1, backgroundColor: c.border },
+    sectionTitle: { fontSize: 17, fontWeight: "800", color: c.text },
+    description: { fontSize: 15, lineHeight: 22, color: c.text },
+    footer: { width: "100%", maxWidth: 640, alignSelf: "center", borderTopWidth: 1, borderColor: c.border, backgroundColor: c.surface, paddingHorizontal: 16, paddingVertical: 10, gap: 7 },
+    primary: { minHeight: 48, backgroundColor: c.action, padding: 10, borderRadius: 15, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+    primaryText: { color: c.onAction, fontSize: 16, fontWeight: "800", flexShrink: 1 },
+    disabled: { opacity: 0.55 },
+    confirmed: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 5 },
+    confirmedText: { color: c.text, fontWeight: "700", fontSize: 13, flexShrink: 1 },
+    footerStatus: { color: c.text, fontWeight: "700", textAlign: "center", paddingVertical: 9 },
+    secondary: { minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 10 },
+    secondaryText: { color: c.text, fontWeight: "700", flexShrink: 1 },
+    danger: { color: c.danger, fontWeight: "700", lineHeight: 19, flexShrink: 1 },
+    modalOverlay: { flex: 1, backgroundColor: c.overlay, justifyContent: "center", alignItems: "center", padding: 18 },
+    modalCard: { width: "100%", maxWidth: 400, borderRadius: 22, padding: 17, gap: 12, backgroundColor: c.surface },
+    empty: { flex: 1, justifyContent: "center", alignItems: "center", gap: 9, padding: 20 },
+  });
 }
