@@ -17,7 +17,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
@@ -27,7 +27,7 @@ import ScalePressable from "./components/ScalePressable";
 import EventEmojiPicker from "./components/EventEmojiPicker";
 import { isSingleEventEmoji } from "./utils/eventEmoji";
 import { addEncontro } from "./data/encontrosStore";
-import { uploadEventPhotos, type SelectedPhoto } from "./services/friendZoneApi";
+import { getGroup, uploadEventPhotos, type Community, type SelectedPhoto } from "./services/friendZoneApi";
 import { useUserLocation } from "./hooks/useUserLocation";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
 import { type EncontroPreco, type EncontroTipo } from "./data/mockEncontros";
@@ -66,6 +66,11 @@ const DEFAULT_COORDINATE = {
   latitude: -23.5606,
   longitude: -46.6614,
 };
+
+function formatSelectedAddress(placeName: string | null, street?: string) {
+  // The API accepts at most 160 UTF-16 units; avoid cutting a surrogate pair.
+  return [placeName, street].filter(Boolean).join(" · ").slice(0, 160).replace(/[\uD800-\uDBFF]$/, "");
+}
 
 const coverByType: Record<EncontroTipo, string> = {
   esporte: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1200&q=80",
@@ -173,7 +178,7 @@ function buildValidationErrors(input: {
   }
 
   if (input.comunidadeTags.length === 0) {
-    errors.comunidadeTags = "Selecione pelo menos uma comunidade.";
+    errors.comunidadeTags = "Selecione pelo menos um interesse.";
   }
 
   if (!Number.isFinite(input.dataHora.getTime()) || input.dataHora.getTime() <= Date.now()) {
@@ -219,7 +224,7 @@ function buildPendingLabels(errors: Partial<Record<FieldKey, string>>) {
     descricao: "Descrição",
     cidade: "Cidade",
     dataHora: "Data e hora",
-    comunidadeTags: "Comunidades",
+    comunidadeTags: "Interesses",
     local: "Local no mapa",
     capacity: "Quantidade de pessoas",
     pinEmoji: "Emoji",
@@ -229,6 +234,21 @@ function buildPendingLabels(errors: Partial<Record<FieldKey, string>>) {
 }
 
 export default function CriarEncontro() {
+  const params = useLocalSearchParams<{ communityId?: string }>();
+  const communityId = typeof params.communityId === "string" ? params.communityId : undefined;
+  const [community, setCommunity] = useState<Community | null>(null);
+  const [communityError, setCommunityError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setCommunity(null);
+    setCommunityError(null);
+    if (communityId) void getGroup(communityId).then(group => {
+      if (!active) return;
+      if (!group.isMember || !group.canCreateEvents) setCommunityError("Você não tem permissão para criar encontros nesta comunidade.");
+      else setCommunity(group);
+    }).catch(() => { if (active) setCommunityError("Não foi possível verificar a comunidade. Volte e tente novamente."); });
+    return () => { active = false; };
+  }, [communityId]);
   useThemeSettings();
   const styles = createStyles();
   const { colors } = friendsZoneTheme;
@@ -243,6 +263,7 @@ export default function CriarEncontro() {
   const saving = useRef(false);
   const geocodeVersion = useRef(0);
   const searchVersion = useRef(0);
+  const mapWasDragged = useRef(false);
 
   const [salvando, setSalvando] = useState(false);
   const [step, setStep] = useState<"form" | "review" | "done">("form");
@@ -273,6 +294,8 @@ export default function CriarEncontro() {
   const [isPrivate, setIsPrivate] = useState(false);
   const [selectedCoordinate, setSelectedCoordinate] = useState<{ latitude: number; longitude: number } | null>(null);
   const [draftCoordinate, setDraftCoordinate] = useState(DEFAULT_COORDINATE);
+  const [draftPlaceName, setDraftPlaceName] = useState<string | null>(null);
+  const [selectedPlaceName, setSelectedPlaceName] = useState<string | null>(null);
   const [draftAddress, setDraftAddress] = useState("Procure um endereco ou mova o pin no mapa.");
   const [draftSearchQuery, setDraftSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchPlaceResult[]>([]);
@@ -302,13 +325,13 @@ export default function CriarEncontro() {
   const zoneLabel = eventTimeZones.find((zone) => zone.id === timeZoneId)?.label;
   const coverPreview = fotos[0]?.uri || coverByType[tipo];
 
-  async function applyCoordinateDetails(latitude: number, longitude: number) {
-    if (Platform.OS === "web") return;
+  async function applyCoordinateDetails(latitude: number, longitude: number, placeName: string | null) {
     const version = ++geocodeVersion.current;
+    setEndereco(formatSelectedAddress(placeName));
+    if (Platform.OS === "web") return;
     setResolvendoEndereco(true);
     setCidade("");
     setBairro("");
-    setEndereco("");
 
     try {
       const [result] = await withTimeout(
@@ -321,9 +344,7 @@ export default function CriarEncontro() {
         const streetParts = [result.street, result.streetNumber].filter(Boolean);
         const formattedAddress = streetParts.join(", ");
 
-        if (formattedAddress) {
-          setEndereco(formattedAddress);
-        }
+        if (formattedAddress) setEndereco(formatSelectedAddress(placeName, formattedAddress));
         if (result.city || result.subregion) {
           setCidade(result.city || result.subregion || "");
         }
@@ -445,7 +466,11 @@ export default function CriarEncontro() {
 
   function openMapPicker() {
     const baseCoordinate = selectedCoordinate ?? userLocation ?? DEFAULT_COORDINATE;
+    geocodeVersion.current++;
+    setResolvendoEndereco(false);
+    mapWasDragged.current = false;
     setDraftCoordinate(baseCoordinate);
+    setDraftPlaceName(selectedCoordinate ? selectedPlaceName : null);
     setDraftAddress(endereco || (Platform.OS === "web" ? "Marque o ponto no mapa. Você poderá preencher o endereço depois." : "Procure um endereço ou mova o mapa por baixo do pin."));
     searchVersion.current++;
     setBuscandoLocais(false);
@@ -461,14 +486,16 @@ export default function CriarEncontro() {
       Alert.alert("Localização indisponível", "Não foi possível obter sua localização. Você pode escolher o ponto diretamente no mapa.");
       return;
     }
+    setDraftPlaceName(null);
     setDraftCoordinate(current);
     mapRef.current?.animateToRegion(buildMapRegion(current.latitude, current.longitude));
   }
 
   async function confirmMapSelection() {
     setSelectedCoordinate(draftCoordinate);
+    setSelectedPlaceName(draftPlaceName);
     setMapaAberto(false);
-    await applyCoordinateDetails(draftCoordinate.latitude, draftCoordinate.longitude);
+    await applyCoordinateDetails(draftCoordinate.latitude, draftCoordinate.longitude, draftPlaceName);
   }
 
   function handleSelectSearchResult(result: SearchPlaceResult) {
@@ -477,6 +504,7 @@ export default function CriarEncontro() {
     const nextCoordinate = { latitude, longitude };
     const preview = formatPlacePreview(result);
 
+    setDraftPlaceName(null);
     setDraftCoordinate(nextCoordinate);
     setDraftAddress([preview.title, preview.subtitle].filter(Boolean).join("\n"));
     searchVersion.current++;
@@ -514,6 +542,7 @@ export default function CriarEncontro() {
 
   async function salvarEncontro() {
     if (saving.current || step !== "review") return;
+    if (communityId && (!community || communityError)) { setPublishError(communityError ?? "Aguarde a verificação da comunidade."); return; }
     if (!createdEventId && (!isFormValid || resolvendoEndereco || !selectedCoordinate)) {
       setSubmitAttempted(true);
       setStep("form");
@@ -527,6 +556,7 @@ export default function CriarEncontro() {
     try {
       if (!eventId && selectedCoordinate) {
         const novo = await addEncontro({
+          communityId,
           attendanceWord: palavra.trim(),
           titulo: titulo.trim(),
           descricao: descricao.trim(),
@@ -584,6 +614,7 @@ export default function CriarEncontro() {
         </Animated.View>
 
         <ScrollView ref={formScroll} style={[styles.flex, step !== "form" && styles.hidden]} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          {communityId && <View style={styles.validation}><Text>{communityError ?? (community ? `Exclusivo para membros de ${community.name}.` : "Verificando comunidade...")}</Text></View>}
           {submitAttempted && !isFormValid && <View style={styles.validation}>
             <Text accessibilityRole="alert" style={styles.validationTitle}>Revise os campos abaixo</Text>
             <Text style={styles.sectionDescription}>{pendingLabels.join(" · ")}</Text>
@@ -591,7 +622,8 @@ export default function CriarEncontro() {
           <Animated.View style={[styles.sectionCard, sectionOneAnimation]}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Sobre o encontro</Text>
 
-            <Text style={styles.label}>Título</Text>
+            <Text style={styles.sectionDescription}>Campos marcados com * são obrigatórios.</Text>
+            <Text style={styles.label}>Título *</Text>
             <TextInput
               accessibilityLabel="Título"
               maxLength={120}
@@ -603,12 +635,12 @@ export default function CriarEncontro() {
             />
             {tituloState.invalid ? <Text style={styles.errorText}>{tituloState.message}</Text> : null}
 
-            <Text style={styles.label}>Palavra do encontro</Text>
+            <Text style={styles.label}>Palavra do encontro *</Text>
             <TextInput accessibilityLabel="Palavra do encontro" value={palavra} onChangeText={setPalavra} style={[styles.input, submitAttempted && fieldErrors.palavra && styles.inputError]} placeholder="Ex.: amizade" placeholderTextColor={colors.textSoft} maxLength={40} autoCapitalize="none" />
             <Text style={styles.sectionDescription}>Os convidados verão a palavra após confirmar presença no dia.</Text>
             {submitAttempted && fieldErrors.palavra ? <Text style={styles.errorText}>{fieldErrors.palavra}</Text> : null}
 
-            <Text style={styles.label}>Descrição</Text>
+            <Text style={styles.label}>Descrição *</Text>
             <TextInput
               accessibilityLabel="Descrição"
               maxLength={1000}
@@ -632,12 +664,12 @@ export default function CriarEncontro() {
 
           <Animated.View style={[styles.sectionCard, sectionTwoAnimation]}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Onde e quando</Text>
-            <ScalePressable accessibilityRole="button" style={[styles.mapButton, localState.invalid && styles.inputError]} onPress={openMapPicker} pressedScale={0.97}>
+            <ScalePressable accessibilityRole="button" accessibilityLabel={selectedCoordinate ? "Alterar local no mapa" : "Selecionar no mapa"} accessibilityHint="Campo obrigatório" style={[styles.mapButton, localState.invalid && styles.inputError]} onPress={openMapPicker} pressedScale={0.97}>
               <Ionicons name={selectedCoordinate ? "location" : "map-outline"} size={18} color={colors.text} />
-              <Text style={styles.locationLabel}>{selectedCoordinate ? "Local marcado · alterar no mapa" : "Selecionar no mapa"}</Text>
+              <Text style={styles.locationLabel}>{selectedCoordinate ? "Local marcado · alterar no mapa" : "Selecionar no mapa *"}</Text>
             </ScalePressable>
             {localState.invalid && <Text style={styles.errorText}>{localState.message}</Text>}
-            <Text style={styles.label}>Cidade</Text>
+            <Text style={styles.label}>Cidade *</Text>
             <TextInput
               accessibilityLabel="Cidade"
               value={cidade}
@@ -680,7 +712,7 @@ export default function CriarEncontro() {
 
             <View style={styles.row}>
               <View style={styles.col}>
-                <Text style={styles.label}>{Platform.OS === "web" ? "Data (AAAA-MM-DD)" : "Data"}</Text>
+                <Text style={styles.label}>{Platform.OS === "web" ? "Data (AAAA-MM-DD) *" : "Data *"}</Text>
                 {Platform.OS === "web"
                   ? <TextInput accessibilityLabel="Data (AAAA-MM-DD)" value={webDate} onChangeText={setWebDate} maxLength={10} style={[styles.input, dataHoraState.invalid && styles.inputError]} />
                   : <ScalePressable accessibilityRole="button" accessibilityLabel={`Data: ${localizedDate(data)}`} style={[styles.inputButton, dataHoraState.invalid && styles.inputError]} onPress={() => openPicker("date")} pressedScale={0.985}>
@@ -689,7 +721,7 @@ export default function CriarEncontro() {
                   </ScalePressable>}
               </View>
               <View style={styles.col}>
-                <Text style={styles.label}>{Platform.OS === "web" ? "Hora (HH:MM)" : "Hora"}</Text>
+                <Text style={styles.label}>{Platform.OS === "web" ? "Hora (HH:MM) *" : "Hora *"}</Text>
                 {Platform.OS === "web"
                   ? <TextInput accessibilityLabel="Hora (HH:MM)" value={webTime} onChangeText={setWebTime} maxLength={5} style={[styles.input, dataHoraState.invalid && styles.inputError]} />
                   : <ScalePressable accessibilityRole="button" accessibilityLabel={`Hora: ${hora}`} style={[styles.inputButton, dataHoraState.invalid && styles.inputError]} onPress={() => openPicker("time")} pressedScale={0.985}>
@@ -706,7 +738,7 @@ export default function CriarEncontro() {
           <Animated.View style={[styles.sectionCard, sectionThreeAnimation]}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Formato do encontro</Text>
 
-            <Text style={styles.label}>Quantidade de pessoas</Text>
+            <Text style={styles.label}>Quantidade de pessoas *</Text>
             <TextInput accessibilityLabel="Quantidade de pessoas incluindo o organizador" keyboardType="number-pad" value={capacityText} onChangeText={setCapacityText} style={styles.input} />
             <Text style={styles.fieldHint}>Inclua você na contagem. Limite: {maxEventCapacity} pessoas.</Text>
             {!capacityValid && submitAttempted && <Text style={styles.errorText}>{fieldErrors.capacity}</Text>}
@@ -722,7 +754,7 @@ export default function CriarEncontro() {
               ))}
             </View>
 
-            <Text style={styles.label}>Comunidades</Text>
+            <Text style={styles.label}>Interesses *</Text>
             <View style={styles.chipsRow}>
               {comunidadeTagsDisponiveis.map((tag) => {
                 const selected = comunidadeTags.includes(tag);
@@ -855,8 +887,10 @@ export default function CriarEncontro() {
               longitudeDelta: 0.02,
             }}
             onMapReady={() => mapRef.current?.animateToRegion(buildMapRegion(draftCoordinate.latitude, draftCoordinate.longitude))}
-            onPress={(event) => { const point = event.nativeEvent.coordinate; setDraftCoordinate(point); mapRef.current?.animateToRegion(buildMapRegion(point.latitude, point.longitude, 0.008)); }}
-            onRegionChangeComplete={(region, details) => { if (details?.isGesture !== false) setDraftCoordinate({ latitude: region.latitude, longitude: region.longitude }); }}
+            onPress={(event) => { const point = event.nativeEvent.coordinate; setDraftPlaceName(null); setDraftCoordinate(point); mapRef.current?.animateToRegion(buildMapRegion(point.latitude, point.longitude, 0.008)); }}
+            onPoiClick={(event) => { const { coordinate, name } = event.nativeEvent; setDraftPlaceName(name?.trim() || null); setDraftCoordinate(coordinate); setDraftAddress(""); mapRef.current?.animateToRegion(buildMapRegion(coordinate.latitude, coordinate.longitude, 0.008)); }}
+            onPanDrag={() => { mapWasDragged.current = true; }}
+            onRegionChangeComplete={(region, details) => { if (details?.isGesture === true || mapWasDragged.current) { mapWasDragged.current = false; setDraftPlaceName(null); setDraftCoordinate({ latitude: region.latitude, longitude: region.longitude }); } }}
           />
 
           <View pointerEvents="none" style={styles.mapCenterPin}><Ionicons name="location" size={40} color={colors.secondary} /></View>
@@ -939,6 +973,7 @@ export default function CriarEncontro() {
           <View style={styles.mapSheet}>
             <View style={styles.mapSheetHandle} />
             <Text style={styles.mapSheetTitle}>Local selecionado</Text>
+            {draftPlaceName && <Text accessibilityLiveRegion="polite" style={styles.mapSheetTitle}>{draftPlaceName}</Text>}
             {resolvendoPin ? (
               <View style={styles.mapAddressLoadingRow}>
                 <ActivityIndicator size="small" color={colors.secondary} />
@@ -948,7 +983,7 @@ export default function CriarEncontro() {
               <Text style={styles.mapSheetAddress}>{draftAddress}</Text>
             )}
             <Text style={styles.mapSheetHint}>
-              Segure e arraste o pin ou toque no ponto desejado. Depois, confirme o local.
+              Mova o mapa, toque em um ponto ou selecione um estabelecimento. Depois, confirme o local.
             </Text>
             <View style={styles.mapSheetActions}>
               <Pressable accessibilityRole="button" style={styles.primaryActionButton} onPress={() => void confirmMapSelection()}>

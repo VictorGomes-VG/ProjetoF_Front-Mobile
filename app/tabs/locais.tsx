@@ -203,7 +203,7 @@ function Calendar({ items, styles }: { items: MeuEncontro[]; styles: Styles }) {
       </View>
     </View>
     <Text accessibilityRole="header" style={styles.sectionTitle}>{tituloDia}</Text>
-    {encontrosDoDia.length ? encontrosDoDia.map((item) => <View key={item.id}><MeetupRow item={item} styles={styles} />{item.status === "Confirmado" && item.state !== "cancelled" && isEventToday(item.data, item.timeZoneId ?? "America/Sao_Paulo") && <AttendanceConfirmation eventId={item.id} />}</View>) :
+    {encontrosDoDia.length ? encontrosDoDia.map((item) => <View key={item.id}><MeetupRow item={item} styles={styles} />{item.status === "Confirmado" && item.state !== "cancelled" && (item.state === "started" || isEventToday(item.data, item.timeZoneId ?? "America/Sao_Paulo")) && <AttendanceConfirmation eventId={item.id} allowSelfConfirm={isEventToday(item.data, item.timeZoneId ?? "America/Sao_Paulo")} />}</View>) :
       <View style={styles.empty}><Text style={styles.emptyTitle}>Nada marcado neste dia</Text><Text style={styles.emptyText}>Escolha outra data no calendário.</Text></View>}
   </>;
 }

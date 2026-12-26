@@ -94,9 +94,48 @@ export type AuthPayload = {
 export type UpdateProfileInput = Pick<UserProfile, "fullName" | "city" | "bio" | "interests">;
 
 export type ParticipationRequest = { userId: string; name: string; createdAtUtc: string };
-export type AttendanceStatus = { confirmed: boolean; word: string | null; wordPending: boolean };
+export type FriendEntry = { userId: string; name: string; profilePhotoId: string | null; status: "pending" | "accepted"; incoming: boolean; eventId: string };
+export type ProfileExtras = { instagram: string; shareInstagramWithFriends: boolean; photos: string[] };
+export async function fetchProfileExtras(userId: string) { return requestJson<ProfileExtras>(`/api/profile/${encodeURIComponent(userId)}/extras`, { auth: true }); }
+export async function saveProfileExtras(instagram: string, shareInstagramWithFriends: boolean) { return requestJson<void>("/api/profile/extras", { auth: true, method: "PUT", body: JSON.stringify({ instagram, shareInstagramWithFriends }) }); }
+export async function deleteGalleryPhoto(id: string) { return requestJson<void>(`/api/profile/photos/${encodeURIComponent(id)}`, { auth: true, method: "DELETE" }); }
+export async function uploadGalleryPhoto(uri: string, mimeType?: string | null) {
+  if (!accessToken) throw new Error("Entre na sua conta para enviar fotos.");
+  const form = new FormData();
+  form.append("file", { uri, name: mimeType === "image/png" ? "foto.png" : "foto.jpg", type: mimeType || "image/jpeg" } as unknown as Blob);
+  const response = await fetch(`${resolveBaseUrl()}/api/profile/photos`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body: form });
+  if (!response.ok) throw new Error("Não foi possível enviar a foto. Use JPEG ou PNG de até 3 MB.");
+  return response.json() as Promise<{ id: string }>;
+}
+export async function fetchFriends() { return requestJson<FriendEntry[]>("/api/friends", { auth: true }); }
+export async function eligibleFriends(eventId: string) { return requestJson<string[]>(`/api/friends/eligible/${encodeURIComponent(eventId)}`, { auth: true }); }
+export async function requestFriend(userId: string, eventId: string) { return requestJson<void>(`/api/friends/requests/${encodeURIComponent(userId)}/events/${encodeURIComponent(eventId)}`, { auth: true, method: "POST" }); }
+export async function acceptFriend(userId: string) { return requestJson<void>(`/api/friends/requests/${encodeURIComponent(userId)}/accept`, { auth: true, method: "POST" }); }
+export async function removeFriend(userId: string) { return requestJson<void>(`/api/friends/${encodeURIComponent(userId)}`, { auth: true, method: "DELETE" }); }
+export async function blockFriend(userId: string) { return requestJson<void>(`/api/friends/blocks/${encodeURIComponent(userId)}`, { auth: true, method: "POST" }); }
+export type EventAnnouncement = { id: string; eventId: string; message: string; createdAtUtc: string };
+export async function fetchEventAnnouncements(eventId: string) { return requestJson<EventAnnouncement[]>(`/api/events/${encodeURIComponent(eventId)}/announcements`, { auth: true }); }
+export async function publishEventAnnouncement(eventId: string, message: string) { return requestJson<EventAnnouncement>(`/api/events/${encodeURIComponent(eventId)}/announcements`, { auth: true, method: "POST", body: JSON.stringify({ message }) }); }
+export type Community = { id: string; name: string; description: string; interests: string; ownerId: string; memberCount: number; isMember: boolean; requestStatus: string | null; canCreateEvents?: boolean; capacity?: number };
+export type CommunityMember = { userId: string; name: string; canCreateEvents: boolean };
+export type CommunityEvent = { id: string; title: string; date: string; time: string; district: string; city: string; pinEmoji: string; participants: number; capacity: number };
+export async function listGroups(search = "") { return requestJson<Community[]>(`/api/communities?search=${encodeURIComponent(search)}`, { auth: true }); }
+export async function getGroup(id: string) { return requestJson<Community>(`/api/communities/${encodeURIComponent(id)}`, { auth: true }); }
+export async function createGroup(input: { name: string; description: string; interests: string }) { return requestJson<{ id: string }>("/api/communities", { auth: true, method: "POST", body: JSON.stringify(input) }); }
+export async function requestGroup(id: string) { return requestJson<{ status: string }>(`/api/communities/${encodeURIComponent(id)}/requests`, { auth: true, method: "POST" }); }
+export async function groupMembers(id: string) { return requestJson<CommunityMember[]>(`/api/communities/${encodeURIComponent(id)}/members`, { auth: true }); }
+export async function groupEvents(id: string) { return requestJson<CommunityEvent[]>(`/api/communities/${encodeURIComponent(id)}/events`, { auth: true }); }
+export async function groupRequests(id: string) { return requestJson<ParticipationRequest[]>(`/api/communities/${encodeURIComponent(id)}/requests`, { auth: true }); }
+export async function decideGroupRequest(id: string, userId: string, approved: boolean) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/requests/${encodeURIComponent(userId)}/decision`, { auth: true, method: "POST", body: JSON.stringify({ approved }) }); }
+export async function setGroupPermission(id: string, userId: string, canCreateEvents: boolean) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}/event-permission`, { auth: true, method: "PUT", body: JSON.stringify({ canCreateEvents }) }); }
+export async function removeGroupMember(id: string, userId: string) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, { auth: true, method: "DELETE" }); }
+export type AttendanceStatus = { confirmed: boolean; word: string | null; wordPending: boolean; presenceVerified?: boolean; presenceRequested?: boolean; canRequestPresence?: boolean };
 export async function getAttendance(eventId: string) { return requestJson<AttendanceStatus>(`/api/events/${encodeURIComponent(eventId)}/attendance`, { auth: true }); }
 export async function confirmAttendance(eventId: string) { return requestJson<AttendanceStatus>(`/api/events/${encodeURIComponent(eventId)}/attendance/confirm`, { auth: true, method: "POST" }); }
+export type HostPresence = { canVerify: boolean; participants: { userId: string; verified: boolean; requested: boolean }[] };
+export async function fetchHostPresence(eventId: string) { return requestJson<HostPresence>(`/api/events/${encodeURIComponent(eventId)}/attendance/presence`, { auth: true }); }
+export async function verifyParticipantPresence(eventId: string, userId: string) { return requestJson<void>(`/api/events/${encodeURIComponent(eventId)}/attendance/presence/${encodeURIComponent(userId)}`, { auth: true, method: "POST" }); }
+export async function requestPresenceVerification(eventId: string) { return requestJson<{ verified: boolean; requested: boolean }>(`/api/events/${encodeURIComponent(eventId)}/attendance/presence/request`, { auth: true, method: "POST" }); }
 export async function setLegacyAttendanceWord(eventId: string, word: string) { return requestJson<{ word: string }>(`/api/events/${encodeURIComponent(eventId)}/attendance/word`, { auth: true, method: "PUT", body: JSON.stringify({ word }) }); }
 export async function removeEventParticipant(eventId: string, userId: string) { return requestJson<void>(`/api/events/${encodeURIComponent(eventId)}/attendance/participants/${encodeURIComponent(userId)}`, { auth: true, method: "DELETE" }); }
 export async function fetchRemovedParticipants(eventId: string) { return requestJson<{ userId: string; name: string }[]>(`/api/events/${encodeURIComponent(eventId)}/attendance/removed`, { auth: true }); }
@@ -172,6 +211,16 @@ function resolveBaseUrl() {
 }
 
 export function mediaUrl(id: string) { return `${resolveBaseUrl()}/api/media/${encodeURIComponent(id)}`; }
+// Only attach credentials to our own media endpoint, never to third-party images.
+export function eventImageSource(uri: string) {
+  try {
+    const image = new URL(uri);
+    const api = new URL(resolveBaseUrl());
+    if (accessToken && image.origin === api.origin && image.pathname.startsWith('/api/media/'))
+      return { uri, headers: { Authorization: `Bearer ${accessToken}` } };
+  } catch { /* Local and malformed image URIs are passed through. */ }
+  return { uri };
+}
 
 export type SelectedPhoto = { uri: string; mimeType?: string | null };
 export async function fetchEventPhotos(eventId: string) {
@@ -240,6 +289,7 @@ function normalizeEncontro(item: EventApiResponse): Encontro {
 
 function toEventPayload(input: NovoEncontroInput) {
   return {
+    communityId: input.communityId,
     attendanceWord: input.attendanceWord,
     isPrivate: input.isPrivate ?? false,
     pinEmoji: input.pinEmoji ?? "📍",

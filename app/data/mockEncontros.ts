@@ -36,6 +36,7 @@ export type Encontro = {
 };
 
 export type NovoEncontroInput = {
+  communityId?: string;
   attendanceWord: string;
   isPrivate?: boolean;
   pinEmoji?: string;

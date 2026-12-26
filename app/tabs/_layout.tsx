@@ -146,8 +146,18 @@ export default function Layout() {
         }}
       />
       <Tabs.Screen
+        name="friends"
+        options={{
+          title: "Friends",
+          tabBarIcon: ({ color, size, focused }) => (
+            <TabIcon focused={focused} color={color} size={size} activeName="people" inactiveName="people-outline" />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="menu"
         options={{
+          href: null,
           title: "Menu",
           tabBarIcon: ({ color, size, focused }) => (
             <TabIcon focused={focused} color={color} size={size} activeName="menu" inactiveName="menu-outline" />

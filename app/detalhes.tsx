@@ -15,7 +15,8 @@ import { type EncontroTipo } from "./data/mockEncontros";
 import AvaliacaoInfo from "./components/AvaliacaoInfo";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
 import { friendsZoneTheme, useThemeSettings } from "./theme";
-import { fetchEventPhotos } from "./services/friendZoneApi";
+import { eventImageSource, fetchEventPhotos } from "./services/friendZoneApi";
+import EventAnnouncements from "./components/EventAnnouncements";
 import { googleMapsDirectionsUrl } from "../src/utils/directions";
 import { formatEventSlot, getEventDetailsPresentation } from "../src/utils/eventDetailsPresentation";
 
@@ -144,7 +145,7 @@ export default function Detalhes() {
       <Animated.View style={[styles.content, motion]}>
         <View style={styles.hero}>
           <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={photosToShow.length > 1} scrollEnabled={photosToShow.length > 1}>
-            {photosToShow.map((photo) => <Image key={photo} source={{ uri: photo }} style={[styles.heroImage, { width }]} resizeMode="cover" />)}
+            {photosToShow.map((photo) => <Image key={photo} source={eventImageSource(photo)} style={[styles.heroImage, { width }]} resizeMode="cover" />)}
           </ScrollView>
         </View>
         <View style={styles.intro}>
@@ -187,6 +188,7 @@ export default function Detalhes() {
           </View>}
           {encontro.totalAvaliacoes > 0 && <AvaliacaoInfo nota={encontro.nota} totalAvaliacoes={encontro.totalAvaliacoes} />}
         </View>
+        {details.isMember && <EventAnnouncements eventId={encontro.id} isOwner={isOwner} cancelled={details.cancelled} />}
         {details.isMember && <View style={styles.card}>
           <EventParticipants eventId={encontro.id} canView count={encontro.participantes} isOwner={isOwner} currentUserId={session.user?.id} onChanged={() => void loadEncontroById(encontro.id)} />
         </View>}

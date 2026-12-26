@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { fetchEventParticipants, fetchRemovedParticipants, removeEventParticipant, restoreEventParticipant, type EventParticipant } from "../services/friendZoneApi";
+import { eligibleFriends, requestFriend, fetchEventParticipants, fetchHostPresence, fetchRemovedParticipants, removeEventParticipant, restoreEventParticipant, verifyParticipantPresence, type EventParticipant, type HostPresence } from "../services/friendZoneApi";
 import { getProfileInitials } from "../utils/profile";
 import { friendsZoneTheme as theme, useThemeSettings } from "../theme";
 
@@ -23,6 +23,8 @@ export default function EventParticipants({ eventId, canView, count, isOwner = f
   const [visible, setVisible] = useState(false);
   const [retry, setRetry] = useState(0);
   const [removed, setRemoved] = useState<{ userId: string; name: string }[]>([]);
+  const [presence, setPresence] = useState<HostPresence | null>(null);
+  const [eligible, setEligible] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(() => setRetry((value) => value + 1), []);
   useEffect(() => {
@@ -31,12 +33,16 @@ export default function EventParticipants({ eventId, canView, count, isOwner = f
     if (!canView) { setLoading(false); setVisible(false); return () => { active = false; }; }
     setLoading(true);
     fetchEventParticipants(eventId).then((result) => { if (active) setParticipants(result); }).catch(() => { if (active) setError("Não foi possível carregar os participantes."); }).finally(() => { if (active) setLoading(false); });
+    void eligibleFriends(eventId).then((result) => { if (active) setEligible(result); }).catch(() => { if (active) setEligible([]); });
     if (isOwner) void fetchRemovedParticipants(eventId).then((items) => { if (active) setRemoved(items); }).catch(() => { if (active) setError("Não foi possível carregar os participantes removidos."); });
+    if (isOwner) void fetchHostPresence(eventId).then((result) => { if (active) setPresence(result); }).catch(() => { if (active) setPresence(null); });
     return () => { active = false; };
   }, [eventId, canView, count, retry, isOwner]);
 
   function remove(person: EventParticipant) { Alert.alert("Remover participante?", `${person.fullName} perderá a vaga e não poderá entrar novamente até ser liberado.`, [{ text: "Cancelar", style: "cancel" }, { text: "Remover", style: "destructive", onPress: () => { void (async () => { setBusy(true); try { await removeEventParticipant(eventId, person.id); refresh(); onChanged?.(); } catch (e) { Alert.alert("Não foi possível remover", e instanceof Error ? e.message : "Tente novamente."); } finally { setBusy(false); } })(); } }]); }
   async function restore(userId: string) { setBusy(true); try { await restoreEventParticipant(eventId, userId); refresh(); } catch { Alert.alert("Não foi possível liberar", "Tente novamente."); } finally { setBusy(false); } }
+  async function verify(userId: string) { setBusy(true); try { await verifyParticipantPresence(eventId, userId); refresh(); } catch (e) { Alert.alert("Não foi possível confirmar", e instanceof Error ? e.message : "Tente novamente."); } finally { setBusy(false); } }
+  async function invite(userId: string) { setBusy(true); try { await requestFriend(userId, eventId); setEligible(items => items.filter(id => id !== userId)); Alert.alert("Solicitação enviada", "A pessoa poderá aceitar na aba Friends."); } catch (e) { Alert.alert("Não foi possível enviar", e instanceof Error ? e.message : "Tente novamente."); } finally { setBusy(false); } }
 
   if (!canView) return <Text style={styles.hint}>Participe do encontro para conhecer os participantes.</Text>;
   return <>
@@ -47,7 +53,8 @@ export default function EventParticipants({ eventId, canView, count, isOwner = f
     <Modal visible={visible} transparent animationType="slide" onRequestClose={() => setVisible(false)}>
       <View style={styles.backdrop}><View style={styles.panel}>
         <View style={styles.header}><View><Text style={styles.title}>Participantes</Text><Text style={styles.subtitle}>{count} {count === 1 ? "pessoa confirmada" : "pessoas confirmadas"}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Fechar participantes" onPress={() => setVisible(false)} style={styles.close}><Ionicons name="close" size={24} color={theme.colors.text} /></Pressable></View>
-        {loading ? <ActivityIndicator style={styles.feedback} color={theme.colors.secondary} /> : error ? <View style={styles.feedback}><Text style={styles.subtitle}>{error}</Text><Pressable onPress={refresh} accessibilityRole="button"><Text style={styles.link}>Tentar novamente</Text></Pressable></View> : <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>{participants.map((person) => <View key={person.id} style={styles.row}><Avatar participant={person} size={52} /><Text style={styles.name}>{person.fullName}</Text>{isOwner && person.id !== currentUserId && <Pressable accessibilityRole="button" accessibilityLabel={`Remover ${person.fullName}`} disabled={busy} onPress={() => remove(person)}><Text style={styles.remove}>Remover</Text></Pressable>}</View>)}{isOwner && removed.length > 0 && <><Text style={styles.title}>Pessoas removidas</Text>{removed.map((person) => <View key={person.userId} style={styles.row}><Text style={styles.name}>{person.name}</Text><Pressable accessibilityRole="button" disabled={busy} onPress={() => void restore(person.userId)}><Text style={styles.link}>Liberar</Text></Pressable></View>)}</>}</ScrollView>}
+        {eligible.length > 0 && <View style={{ gap: 6, marginBottom: 12 }}><Text style={styles.subtitle}>Pessoas que você conheceu neste encontro</Text>{participants.filter(p => eligible.includes(p.id)).map(person => <Pressable key={person.id} accessibilityRole="button" disabled={busy} onPress={() => void invite(person.id)}><Text style={styles.link}>Adicionar {person.fullName} como Friend</Text></Pressable>)}</View>}
+        {loading ? <ActivityIndicator style={styles.feedback} color={theme.colors.secondary} /> : error ? <View style={styles.feedback}><Text style={styles.subtitle}>{error}</Text><Pressable onPress={refresh} accessibilityRole="button"><Text style={styles.link}>Tentar novamente</Text></Pressable></View> : <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>{participants.map((person) => { const entry = presence?.participants.find(p => p.userId === person.id); return <View key={person.id} style={styles.row}><Avatar participant={person} size={52} /><View style={{ flex: 1, gap: 6 }}><Text style={styles.name}>{person.fullName}</Text>{isOwner && person.id !== currentUserId && entry && (entry.verified ? <Text style={styles.link}>Comparecimento confirmado</Text> : presence?.canVerify ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void verify(person.id)}><Text style={styles.link}>{entry.requested ? "Confirmar comparecimento solicitado" : "Confirmar comparecimento"}</Text></Pressable> : <Text style={styles.subtitle}>Confirmação após o início</Text>)}</View>{isOwner && person.id !== currentUserId && <Pressable accessibilityRole="button" accessibilityLabel={`Remover ${person.fullName}`} disabled={busy} onPress={() => remove(person)}><Text style={styles.remove}>Remover</Text></Pressable>}</View>; })}{isOwner && removed.length > 0 && <><Text style={styles.title}>Pessoas removidas</Text>{removed.map((person) => <View key={person.userId} style={styles.row}><Text style={styles.name}>{person.name}</Text><Pressable accessibilityRole="button" disabled={busy} onPress={() => void restore(person.userId)}><Text style={styles.link}>Liberar</Text></Pressable></View>)}</>}</ScrollView>}
       </View></View>
     </Modal>
   </>;

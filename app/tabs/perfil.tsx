@@ -8,6 +8,7 @@ import { logout, useAuthSession } from "../data/authStore";
 import { fetchMyEvents, mediaUrl } from "../services/friendZoneApi";
 import { friendsZoneTheme, useThemeSettings } from "../theme";
 import ProfileEditor from "../components/ProfileEditor";
+import ProfileExtras from "../components/ProfileExtras";
 import PersonalRating from "../components/PersonalRating";
 import ScalePressable from "../components/ScalePressable";
 import { useEntranceAnimation } from "../hooks/useEntranceAnimation";
@@ -65,6 +66,14 @@ export default function Perfil() {
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={styles.pageTitle}>Meu perfil</Text>
             <Text style={styles.muted}>Seu espaço no FriendsZone</Text>
+            <Pressable accessibilityRole="button" onPress={() => router.push("/tabs/menu")} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10 }}>
+              <Ionicons name="settings-outline" size={20} color={colors.secondary} />
+              <Text style={styles.link}>Menu e configurações</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Abrir notificações" onPress={() => router.push("../avisos")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>
+              <Ionicons name="notifications-outline" size={20} color={colors.secondary} />
+              <Text style={styles.link}>Notificações</Text>
+            </Pressable>
           </View>
           <View style={styles.hero}>
             <View style={[styles.cover, { backgroundColor: coverColor }]}>
@@ -117,6 +126,7 @@ export default function Perfil() {
               </Pressable>
             </>}
           </View>
+          {user && <ProfileExtras userId={user.id} />}
           <View style={styles.card}>
             <SectionHeading icon="calendar-outline" label="Minha atividade" />
             {isLoading ? <View style={styles.inline} accessibilityLiveRegion="polite">

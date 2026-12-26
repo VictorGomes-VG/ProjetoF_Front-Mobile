@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, Image, Linking, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Alert, Animated, Image, Linking, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import MapView, { Marker } from "../../src/components/AppMap";
@@ -13,12 +13,12 @@ import { discoveryDateRange, discoveryPeriods, localDateKey, matchesDiscoveryDat
 import { resetDiscoveryFilters, useDiscoveryFilter } from "../data/discoveryFilters";
 import { type Encontro, type EncontroPreco, type EncontroTipo } from "../data/mockEncontros";
 import { useUserLocation } from "../hooks/useUserLocation";
-import { fetchEventPhotos } from "../services/friendZoneApi";
+import { eventImageSource, fetchEventPhotos } from "../services/friendZoneApi";
 import { friendsZoneTheme, useThemeSettings } from "../theme";
 import { googleMapsDirectionsUrl } from "../../src/utils/directions";
 import { groupMapPoints } from "../../src/utils/mapClusters";
 import { mapActionOrder, meetupDateLabel } from "../../src/utils/mapMeetupPresentation";
-import type { MapStyleElement, Region } from "react-native-maps";
+import type { Region } from "react-native-maps";
 
 type TipoFiltro = "todos" | EncontroTipo;
 type PrecoFiltro = "todos" | EncontroPreco;
@@ -27,9 +27,6 @@ type CalendarTarget = "inicio" | "fim";
 const tipos: TipoFiltro[] = ["todos", "cafe", "esporte", "games", "musica", "networking"];
 const precos: PrecoFiltro[] = ["todos", "gratis", "pago"];
 const distanceOptionsKm = [2, 5, 10, 20, 50];
-// A no-op JSON style keeps Google Maps' default light palette on Android,
-// even when the device is using the dark system theme.
-const googleMapsLightStyle: MapStyleElement[] = [];
 const weekDays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sab"];
 
 const labelsTipo: Record<TipoFiltro, string> = {
@@ -269,7 +266,6 @@ export default function Buscar() {
         ref={map}
         onMapReady={() => setMapReady(true)}
         onRegionChangeComplete={setMapRegion}
-        customMapStyle={Platform.OS === "android" ? googleMapsLightStyle : undefined}
         style={StyleSheet.absoluteFill}
         initialRegion={{
           latitude: -23.5505,
@@ -289,7 +285,6 @@ export default function Buscar() {
           <Marker
             key={encontro.id}
             pinColor={corPorTipo[encontro.tipo]}
-            title={encontro.titulo}
             coordinate={{ latitude: encontro.latitude, longitude: encontro.longitude }}
             onPress={(event) => { event.stopPropagation(); setSelectedId(encontro.id); setPainelExpandido(false); }}
             anchor={{ x: 0.5, y: 0.5 }}
@@ -389,7 +384,7 @@ export default function Buscar() {
         {selecionado && fotosEncontro.length > 0 ? <View style={styles.photoSection}>
           <Text style={styles.photoHeading}>Fotos do encontro</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="Fotos do encontro" contentContainerStyle={styles.photoList}>
-            {fotosEncontro.map((url, index) => <Image key={url} source={{ uri: url }} accessibilityLabel={`Foto ${index + 1} do encontro`} onError={() => setFotosComErro((anteriores) => [...anteriores, url])} style={[styles.photo, { width: Math.min(larguraTela * 0.56, 250) }]} />)}
+            {fotosEncontro.map((url, index) => <Image key={url} source={eventImageSource(url)} accessibilityLabel={`Foto ${index + 1} do encontro`} onError={() => setFotosComErro((anteriores) => [...anteriores, url])} style={[styles.photo, { width: Math.min(larguraTela * 0.56, 250) }]} />)}
           </ScrollView>
         </View> : null}
         {selecionado && painelExpandido ? <ScrollView style={{ maxHeight: Math.max(120, alturaTela * 0.38) }} showsVerticalScrollIndicator contentContainerStyle={styles.sheetDetails}>
