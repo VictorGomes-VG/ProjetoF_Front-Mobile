@@ -45,12 +45,13 @@ export function usePushNotifications(sessionToken: string | null) {
         retryTimer = setInterval(() => { if (AppState.currentState === "active") void register(); }, 300000);
         const open = async (response: import("expo-notifications").NotificationResponse) => {
           const data = response.notification.request.content.data;
-          const eventId = data?.eventId, noticeId = data?.noticeId;
+          const eventId = data?.eventId, noticeId = data?.noticeId, chatId = data?.chatId;
           if (typeof eventId !== "string" || !guid.test(eventId) || typeof noticeId !== "string" || !guid.test(noticeId)) return;
-          try { const notices = await fetchNotices(); if (!active || !notices.some((notice) => notice.id === noticeId && notice.eventId === eventId)) return; }
+          try { const notices = await fetchNotices(); if (!active || !notices.some((notice) => notice.id === noticeId && notice.eventId === eventId && (notice.chatConversationId ?? null) === (typeof chatId === "string" ? chatId : null))) return; }
           catch { return; }
           void markNoticeRead(noticeId).catch(() => {});
-          router.push({ pathname: "/detalhes", params: { id: eventId } });
+          if (typeof chatId === "string" && guid.test(chatId)) router.push({ pathname: "/conversa", params: { id: chatId } });
+          else router.push({ pathname: "/detalhes", params: { id: eventId } });
         };
         responseSubscription = notifications.addNotificationResponseReceivedListener((response) => { void open(response); });
         const last = await notifications.getLastNotificationResponseAsync();

@@ -312,7 +312,7 @@ export default function Buscar() {
       <SafeAreaView pointerEvents="box-none" style={styles.overlay}>
         <Animated.View pointerEvents="box-none" style={[styles.mapTop, mapControlsMotion]}>
           <View pointerEvents="none" style={styles.mapBrand}>
-            <View style={styles.mapBrandIcon}><Ionicons name="people" size={14} color="#153728" /></View>
+            <Image source={require("../../assets/images/brand.png")} style={styles.mapBrandIcon} accessible={false} />
             <Text accessibilityRole="header" style={styles.mapBrandTitle}>friendszone<Text style={styles.mapBrandDot}>.</Text></Text>
           </View>
           <View style={styles.mapSearchBar}>

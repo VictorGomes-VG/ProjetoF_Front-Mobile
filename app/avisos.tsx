@@ -36,7 +36,8 @@ export default function Avisos() {
       try { await markNoticeRead(notice.id); setNotices((items) => items.map((item) => item.id === notice.id ? { ...item, readAtUtc: new Date().toISOString() } : item)); }
       catch { Alert.alert("Aviso", "Não foi possível marcar o aviso como lido."); }
     }
-    router.push({ pathname: "/detalhes", params: { id: notice.eventId } });
+    if (notice.chatConversationId) router.push({ pathname: "/conversa", params: { id: notice.chatConversationId } });
+    else router.push({ pathname: "/detalhes", params: { id: notice.eventId } });
   }
   async function enable() {
     if (!session.accessToken || enabling) return;

@@ -116,8 +116,9 @@ export async function blockFriend(userId: string) { return requestJson<void>(`/a
 export type EventAnnouncement = { id: string; eventId: string; message: string; createdAtUtc: string };
 export async function fetchEventAnnouncements(eventId: string) { return requestJson<EventAnnouncement[]>(`/api/events/${encodeURIComponent(eventId)}/announcements`, { auth: true }); }
 export async function publishEventAnnouncement(eventId: string, message: string) { return requestJson<EventAnnouncement>(`/api/events/${encodeURIComponent(eventId)}/announcements`, { auth: true, method: "POST", body: JSON.stringify({ message }) }); }
-export type Community = { id: string; name: string; description: string; interests: string; ownerId: string; memberCount: number; isMember: boolean; requestStatus: string | null; canCreateEvents?: boolean; capacity?: number };
+export type Community = { id: string; name: string; description: string; interests: string; ownerId: string; coverPhotoId?: string | null; memberCount: number; isMember: boolean; requestStatus: string | null; canCreateEvents?: boolean; capacity?: number };
 export type CommunityMember = { userId: string; name: string; canCreateEvents: boolean };
+export type CommunityRequestProfile = { userId: string; name: string; profilePhotoId: string | null; city: string; bio: string; interests: string[] };
 export type CommunityEvent = { id: string; title: string; date: string; time: string; district: string; city: string; pinEmoji: string; participants: number; capacity: number };
 export async function listGroups(search = "") { return requestJson<Community[]>(`/api/communities?search=${encodeURIComponent(search)}`, { auth: true }); }
 export async function getGroup(id: string) { return requestJson<Community>(`/api/communities/${encodeURIComponent(id)}`, { auth: true }); }
@@ -126,6 +127,7 @@ export async function requestGroup(id: string) { return requestJson<{ status: st
 export async function groupMembers(id: string) { return requestJson<CommunityMember[]>(`/api/communities/${encodeURIComponent(id)}/members`, { auth: true }); }
 export async function groupEvents(id: string) { return requestJson<CommunityEvent[]>(`/api/communities/${encodeURIComponent(id)}/events`, { auth: true }); }
 export async function groupRequests(id: string) { return requestJson<ParticipationRequest[]>(`/api/communities/${encodeURIComponent(id)}/requests`, { auth: true }); }
+export async function getCommunityRequestProfile(id: string, userId: string) { return requestJson<CommunityRequestProfile>(`/api/communities/${encodeURIComponent(id)}/requests/${encodeURIComponent(userId)}/profile`, { auth: true }); }
 export async function decideGroupRequest(id: string, userId: string, approved: boolean) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/requests/${encodeURIComponent(userId)}/decision`, { auth: true, method: "POST", body: JSON.stringify({ approved }) }); }
 export async function setGroupPermission(id: string, userId: string, canCreateEvents: boolean) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}/event-permission`, { auth: true, method: "PUT", body: JSON.stringify({ canCreateEvents }) }); }
 export async function removeGroupMember(id: string, userId: string) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, { auth: true, method: "DELETE" }); }
@@ -158,7 +160,16 @@ export async function revokeRemoteSession(sessionToken: string) {
   await requestJson<void>("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${sessionToken}` } });
 }
 
-export type UserNotice = { id: string; eventId: string; message: string; createdAtUtc: string; readAtUtc: string | null };
+export type UserNotice = { id: string; eventId: string; chatConversationId?: string | null; message: string; createdAtUtc: string; readAtUtc: string | null };
+export type ChatSummary = { id: string; eventId: string | null; otherUserId: string | null; title: string; profilePhotoId?: string | null; canSend: boolean; unread: number; lastMessageAtUtc: string | null };
+export type ChatMessage = { id: number; clientId: string; senderId: string; senderName: string; text: string; createdAtUtc: string };
+export type ChatPage = { messages: ChatMessage[]; hasMore: boolean; canSend: boolean };
+export const listChats = () => requestJson<ChatSummary[]>("/api/chats", { auth: true });
+export const openEventChat = (id: string) => requestJson<{ id: string }>(`/api/chats/events/${encodeURIComponent(id)}`, { auth: true, method: "POST" });
+export const openFriendChat = (id: string) => requestJson<{ id: string }>(`/api/chats/friends/${encodeURIComponent(id)}`, { auth: true, method: "POST" });
+export const fetchChatMessages = (id: string, before?: number) => requestJson<ChatPage>(`/api/chats/${encodeURIComponent(id)}/messages${before ? `?before=${before}` : ""}`, { auth: true });
+export const sendChatMessage = (id: string, text: string, clientId: string) => requestJson<{ id: number }>(`/api/chats/${encodeURIComponent(id)}/messages`, { auth: true, method: "POST", body: JSON.stringify({ text, clientId }) });
+export const markChatRead = (id: string, lastMessageId: number) => requestJson<void>(`/api/chats/${encodeURIComponent(id)}/read`, { auth: true, method: "PUT", body: JSON.stringify({ lastMessageId }) });
 export async function fetchNotices() {
   return requestJson<UserNotice[]>("/api/notices", { auth: true });
 }
@@ -210,6 +221,8 @@ function resolveBaseUrl() {
   return `http://localhost:${API_PORT}`;
 }
 
+export function chatHubUrl() { return `${resolveBaseUrl()}/api/chat-hub`; }
+
 export function mediaUrl(id: string) { return `${resolveBaseUrl()}/api/media/${encodeURIComponent(id)}`; }
 // Only attach credentials to our own media endpoint, never to third-party images.
 export function eventImageSource(uri: string) {
@@ -223,6 +236,17 @@ export function eventImageSource(uri: string) {
 }
 
 export type SelectedPhoto = { uri: string; mimeType?: string | null };
+export async function uploadCommunityCover(id: string, photo: SelectedPhoto) {
+  if (!accessToken) throw new Error("Entre na sua conta para enviar a capa.");
+  const form = new FormData();
+  form.append("file", { uri: photo.uri, name: photo.mimeType === "image/png" ? "capa.png" : "capa.jpg", type: photo.mimeType || "image/jpeg" } as unknown as Blob);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(`${resolveBaseUrl()}/api/communities/${encodeURIComponent(id)}/cover`, { method: "PUT", headers: { Authorization: `Bearer ${accessToken}` }, body: form, signal: controller.signal });
+    if (!response.ok) { const body = await response.json().catch(() => null); throw new ApiError(getErrorMessage(body, "Não foi possível salvar a capa."), response.status); }
+  } finally { clearTimeout(timeout); }
+}
 export async function fetchEventPhotos(eventId: string) {
   const ids = await requestJson<string[]>(`/api/events/${encodeURIComponent(eventId)}/photos`, { auth: true });
   return ids.map(mediaUrl);

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Animated, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
@@ -70,7 +70,7 @@ export default function Login() {
     <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.page}>
         <View style={styles.brandRow}>
-          <View style={styles.brandIcon}><Ionicons name="people" size={21} color="#FFFFFF" /></View>
+          <Image source={require("../assets/images/brand.png")} style={styles.brandIcon} accessible={false} />
           <View><Text style={styles.brandName}>friendszone<Text style={styles.brandDot}>.</Text></Text><Text style={styles.brandCaption}>BONS ENCONTROS COMEÇAM AQUI</Text></View>
         </View>
         {!isRegisterMode && <MeetupHero variant="welcome" />}
@@ -109,7 +109,7 @@ function createStyles() {
   loading: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
   page: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 26, gap: 16, maxWidth: 520, width: "100%", alignSelf: "center" },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 11 },
-  brandIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  brandIcon: { width: 42, height: 42, borderRadius: 14 },
   brandName: { color: colors.text, fontSize: 20, fontWeight: "900", letterSpacing: -0.6 },
   brandDot: { color: colors.secondary },
   brandCaption: { color: colors.textSoft, fontSize: 9, fontWeight: "700", letterSpacing: 0.8, marginTop: 1 },

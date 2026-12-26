@@ -15,7 +15,7 @@ import { type EncontroTipo } from "./data/mockEncontros";
 import AvaliacaoInfo from "./components/AvaliacaoInfo";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
 import { friendsZoneTheme, useThemeSettings } from "./theme";
-import { eventImageSource, fetchEventPhotos } from "./services/friendZoneApi";
+import { eventImageSource, fetchEventPhotos, openEventChat } from "./services/friendZoneApi";
 import EventAnnouncements from "./components/EventAnnouncements";
 import { googleMapsDirectionsUrl } from "../src/utils/directions";
 import { formatEventSlot, getEventDetailsPresentation } from "../src/utils/eventDetailsPresentation";
@@ -189,6 +189,7 @@ export default function Detalhes() {
           {encontro.totalAvaliacoes > 0 && <AvaliacaoInfo nota={encontro.nota} totalAvaliacoes={encontro.totalAvaliacoes} />}
         </View>
         {details.isMember && <EventAnnouncements eventId={encontro.id} isOwner={isOwner} cancelled={details.cancelled} />}
+        {(isOwner || isJoined) && <ScalePressable accessibilityRole="button" accessibilityLabel="Conversar com Friends" style={styles.chatCard} onPress={() => void openEventChat(encontro.id).then(chat => router.push({ pathname: "/conversa", params: { id: chat.id, title: encontro.titulo } })).catch(() => setFeedback({ eventId: encontro.id, text: "Não foi possível abrir o chat. Tente novamente." }))}><View style={styles.chatIcon}><Ionicons name="chatbubbles" size={22} color="#C7FA3D" /></View><View style={styles.chatCopy}><Text style={styles.chatTitle}>Conversar com Friends</Text><Text style={styles.chatSubtitle}>Combine detalhes com o pessoal do encontro.</Text></View><Ionicons name="arrow-forward" size={20} color="#315E31" /></ScalePressable>}
         {details.isMember && <View style={styles.card}>
           <EventParticipants eventId={encontro.id} canView count={encontro.participantes} isOwner={isOwner} currentUserId={session.user?.id} onChanged={() => void loadEncontroById(encontro.id)} />
         </View>}
@@ -264,6 +265,9 @@ function createStyles() {
     confirmedText: { color: c.text, fontWeight: "700", fontSize: 13, flexShrink: 1 },
     footerStatus: { color: c.text, fontWeight: "700", textAlign: "center", paddingVertical: 9 },
     secondary: { minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 10 },
+    chatCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 15, borderRadius: 19, backgroundColor: c.surface, borderColor: c.border, borderWidth: 1 },
+    chatIcon: { width: 46, height: 46, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: "#214B32" },
+    chatCopy: { flex: 1, gap: 4 }, chatTitle: { color: c.text, fontSize: 15, fontWeight: "800" }, chatSubtitle: { color: c.textMuted, fontSize: 12, lineHeight: 18 },
     secondaryText: { color: c.text, fontWeight: "700", flexShrink: 1 },
     danger: { color: c.danger, fontWeight: "700", lineHeight: 19, flexShrink: 1 },
     modalOverlay: { flex: 1, backgroundColor: c.overlay, justifyContent: "center", alignItems: "center", padding: 18 },
