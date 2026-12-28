@@ -7,6 +7,7 @@ import {
   type UpdateProfileInput,
   fetchCurrentUser,
   loginWithPassword,
+  authenticateGoogle,
   registerUser,
   revokeRemoteSession,
   setApiAccessToken,
@@ -202,6 +203,13 @@ export async function login(email: string, password: string) {
     });
     throw error;
   }
+}
+
+export async function loginWithGoogleToken(idToken: string, birthDate?: string) {
+  const payload = await authenticateGoogle(idToken, birthDate);
+  if (!payload) return false;
+  await applySession(payload);
+  return true;
 }
 
 export async function register(input: RegisterInput) {

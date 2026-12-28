@@ -5,7 +5,8 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { logout, useAuthSession } from "../data/authStore";
-import { fetchMyEvents, mediaUrl } from "../services/friendZoneApi";
+import { fetchMyEvents, linkGoogle, mediaUrl } from "../services/friendZoneApi";
+import { obtainGoogleIdToken } from "../services/googleSignIn";
 import { friendsZoneTheme, useThemeSettings } from "../theme";
 import ProfileEditor from "../components/ProfileEditor";
 import ProfileExtras from "../components/ProfileExtras";
@@ -28,6 +29,8 @@ export default function Perfil() {
   const [statsError, setStatsError] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleMessage, setGoogleMessage] = useState("");
   const requestId = useRef(0);
   const user = session.user;
   const interests = Array.from(new Set(user?.interests ?? []));
@@ -57,6 +60,14 @@ export default function Perfil() {
   function openEditor() {
     setSaved(false);
     setEditing(true);
+  }
+
+  async function connectGoogle() {
+    if (googleBusy) return;
+    setGoogleBusy(true); setGoogleMessage("");
+    try { const token = await obtainGoogleIdToken(); if (token) { await linkGoogle(token); setGoogleMessage("Conta Google conectada com sucesso."); } }
+    catch (error) { setGoogleMessage(error instanceof Error ? error.message : "Não foi possível conectar o Google."); }
+    finally { setGoogleBusy(false); }
   }
 
   return (
@@ -127,6 +138,7 @@ export default function Perfil() {
             </>}
           </View>
           {user && <ProfileExtras userId={user.id} />}
+          <View style={styles.card}><SectionHeading icon="logo-google" label="Conta Google" /><Text style={styles.muted}>Conecte uma conta Google com o mesmo e-mail para entrar mais rápido.</Text><Pressable accessibilityRole="button" disabled={googleBusy} onPress={() => void connectGoogle()} style={styles.textAction}><Ionicons name="link-outline" size={18} color={colors.secondary} /><Text style={styles.link}>{googleBusy ? "Conectando..." : "Conectar Google"}</Text></Pressable>{!!googleMessage && <Text accessibilityLiveRegion="polite" style={styles.muted}>{googleMessage}</Text>}</View>
           <View style={styles.card}>
             <SectionHeading icon="calendar-outline" label="Minha atividade" />
             {isLoading ? <View style={styles.inline} accessibilityLiveRegion="polite">

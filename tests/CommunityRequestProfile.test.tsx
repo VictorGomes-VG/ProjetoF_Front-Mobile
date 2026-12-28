@@ -1,9 +1,21 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import CommunityRequestProfile from "../app/components/CommunityRequestProfile";
-import { getCommunityRequestProfile } from "../app/services/friendZoneApi";
+import { getCommunityMemberProfile, getCommunityRequestProfile } from "../app/services/friendZoneApi";
 
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: require("react-native").View }));
-jest.mock("../app/services/friendZoneApi", () => ({ getCommunityRequestProfile: jest.fn(), mediaUrl: (id: string) => `https://example.test/media/${id}` }));
+jest.mock("../app/services/friendZoneApi", () => ({ getCommunityMemberProfile: jest.fn(), getCommunityRequestProfile: jest.fn(), mediaUrl: (id: string) => `https://example.test/media/${id}` }));
+
+test("abre o perfil básico de um membro e permite acessar seu perfil de Friend", async () => {
+  jest.mocked(getCommunityMemberProfile).mockResolvedValueOnce({ userId: "user-2", name: "Bia", city: "São Paulo", bio: "Pedalo", interests: ["Ciclismo"], profilePhotoId: null });
+  const onOpenFriend = jest.fn();
+  let screen!: ReactTestRenderer;
+  await act(async () => { screen = create(<CommunityRequestProfile communityId="group-1" request={{ userId: "user-2" }} member onClose={() => {}} onOpenFriend={onOpenFriend} />); });
+  expect(getCommunityMemberProfile).toHaveBeenCalledWith("group-1", "user-2");
+  expect(screen.root.findAllByProps({ children: "Pedalo" }).length).toBeGreaterThan(0);
+  await act(async () => screen.root.findByProps({ accessibilityLabel: "Ver perfil completo e conversar" }).props.onPress());
+  expect(onOpenFriend).toHaveBeenCalledTimes(1);
+  await act(async () => screen.unmount());
+});
 
 test("mostra os dados de apresentação da solicitação e permite voltar", async () => {
   jest.mocked(getCommunityRequestProfile).mockResolvedValueOnce({ userId: "user-1", name: "Andreia", city: "São Paulo", bio: "Adoro correr", interests: ["Corrida"], profilePhotoId: null });

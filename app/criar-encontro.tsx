@@ -27,14 +27,14 @@ import ScalePressable from "./components/ScalePressable";
 import EventEmojiPicker from "./components/EventEmojiPicker";
 import { isSingleEventEmoji } from "./utils/eventEmoji";
 import { addEncontro } from "./data/encontrosStore";
-import { getGroup, uploadEventPhotos, type Community, type SelectedPhoto } from "./services/friendZoneApi";
+import { fetchAvailableEventCategories, getGroup, uploadEventPhotos, type Community, type SelectedPhoto } from "./services/friendZoneApi";
 import { useUserLocation } from "./hooks/useUserLocation";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
 import { type EncontroPreco, type EncontroTipo } from "./data/mockEncontros";
 import { friendsZoneTheme, useThemeSettings } from "./theme";
 import { eventTimeZones, eventWallTimeToDate } from "./utils/eventTimeZones";
 
-const tipos: EncontroTipo[] = ["esporte", "networking", "games", "musica", "cafe"];
+import { categoryOrder, eventCategories, legacyCategories } from "./data/eventCategories";
 const precos: EncontroPreco[] = ["gratis", "pago"];
 const comunidadeTagsDisponiveis = [
   "LGBTQIA+",
@@ -48,14 +48,6 @@ const comunidadeTagsDisponiveis = [
   "Novos na cidade",
   "Artistas",
 ];
-
-const labelsTipo: Record<EncontroTipo, string> = {
-  esporte: "Esporte",
-  networking: "Networking",
-  games: "Games",
-  musica: "Música",
-  cafe: "Café",
-};
 
 const labelsPreco: Record<EncontroPreco, string> = {
   gratis: "Grátis",
@@ -71,14 +63,6 @@ function formatSelectedAddress(placeName: string | null, street?: string) {
   // The API accepts at most 160 UTF-16 units; avoid cutting a surrogate pair.
   return [placeName, street].filter(Boolean).join(" · ").slice(0, 160).replace(/[\uD800-\uDBFF]$/, "");
 }
-
-const coverByType: Record<EncontroTipo, string> = {
-  esporte: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1200&q=80",
-  networking: "https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80",
-  games: "https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=1200&q=80",
-  musica: "https://images.unsplash.com/photo-1511379938547-c1f69419868d?auto=format&fit=crop&w=1200&q=80",
-  cafe: "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1200&q=80",
-};
 
 type FieldKey = "titulo" | "palavra" | "descricao" | "cidade" | "dataHora" | "comunidadeTags" | "local" | "capacity" | "pinEmoji";
 
@@ -237,6 +221,8 @@ export default function CriarEncontro() {
   const params = useLocalSearchParams<{ communityId?: string }>();
   const communityId = typeof params.communityId === "string" ? params.communityId : undefined;
   const [community, setCommunity] = useState<Community | null>(null);
+  const [availableCategories, setAvailableCategories] = useState<EncontroTipo[]>(legacyCategories);
+  useEffect(() => { let active = true; void fetchAvailableEventCategories().then(available => { const supported = categoryOrder.filter(category => available.includes(category)); if (active && supported.length) setAvailableCategories(supported); }).catch(() => {}); return () => { active = false; }; }, []);
   const [communityError, setCommunityError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -323,7 +309,7 @@ export default function CriarEncontro() {
   const isFormValid = Object.keys(fieldErrors).length === 0;
   const pendingLabels = buildPendingLabels(fieldErrors);
   const zoneLabel = eventTimeZones.find((zone) => zone.id === timeZoneId)?.label;
-  const coverPreview = fotos[0]?.uri || coverByType[tipo];
+  const coverPreview = fotos[0]?.uri || eventCategories[tipo].cover;
 
   async function applyCoordinateDetails(latitude: number, longitude: number, placeName: string | null) {
     const version = ++geocodeVersion.current;
@@ -747,9 +733,9 @@ export default function CriarEncontro() {
             {fieldErrors.pinEmoji && submitAttempted && <Text style={styles.errorText}>{fieldErrors.pinEmoji}</Text>}
             <Text style={styles.label}>Tipo</Text>
             <View style={styles.chipsRow}>
-              {tipos.map((item) => (
+              {availableCategories.map((item) => (
                 <ScalePressable key={item} accessibilityRole="button" accessibilityState={{ selected: tipo === item }} onPress={() => setTipo(item)} style={[styles.chip, tipo === item && styles.chipActive]} pressedScale={0.96}>
-                  <Text style={[styles.chipText, tipo === item && styles.chipTextActive]}>{labelsTipo[item]}</Text>
+                  <Text style={[styles.chipText, tipo === item && styles.chipTextActive]}>{eventCategories[item].label}</Text>
                 </ScalePressable>
               ))}
             </View>
@@ -801,7 +787,7 @@ export default function CriarEncontro() {
             <View style={styles.previewCover}>
               <Image accessible={false} source={{ uri: coverPreview }} style={styles.previewImage} />
               <View style={styles.previewBadge}>
-                <Text style={styles.previewBadgeText}>{pinEmoji}  {labelsTipo[tipo]}</Text>
+                <Text style={styles.previewBadgeText}>{pinEmoji}  {eventCategories[tipo].label}</Text>
               </View>
             </View>
             <View style={styles.previewBody}>

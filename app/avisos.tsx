@@ -37,7 +37,7 @@ export default function Avisos() {
       catch { Alert.alert("Aviso", "Não foi possível marcar o aviso como lido."); }
     }
     if (notice.chatConversationId) router.push({ pathname: "/conversa", params: { id: notice.chatConversationId } });
-    else router.push({ pathname: "/detalhes", params: { id: notice.eventId } });
+    else if (notice.eventId !== "00000000-0000-0000-0000-000000000000") router.push({ pathname: "/detalhes", params: { id: notice.eventId } });
   }
   async function enable() {
     if (!session.accessToken || enabling) return;

@@ -11,25 +11,15 @@ import AttendanceWord from "./components/AttendanceWord";
 import LegacyAttendanceWord from "./components/LegacyAttendanceWord";
 import PrivateParticipation from "./components/PrivateParticipation";
 import { cancelEncontro, joinEncontro, leaveEncontro, loadEncontroById, useEncontros, useEncontrosStatus } from "./data/encontrosStore";
-import { type EncontroTipo } from "./data/mockEncontros";
+import { eventCategories } from "./data/eventCategories";
 import AvaliacaoInfo from "./components/AvaliacaoInfo";
 import { useEntranceAnimation } from "./hooks/useEntranceAnimation";
 import { friendsZoneTheme, useThemeSettings } from "./theme";
 import { eventImageSource, fetchEventPhotos, openEventChat } from "./services/friendZoneApi";
 import EventAnnouncements from "./components/EventAnnouncements";
+import SafetyReportButton from "./components/SafetyReportButton";
 import { googleMapsDirectionsUrl } from "../src/utils/directions";
 import { formatEventSlot, getEventDetailsPresentation } from "../src/utils/eventDetailsPresentation";
-
-const tipoLabel: Record<EncontroTipo, string> = {
-  esporte: "Esporte", networking: "Networking", games: "Games", musica: "Música", cafe: "Café",
-};
-const fallbackImageByTipo: Record<EncontroTipo, string> = {
-  esporte: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1200&q=80",
-  networking: "https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80",
-  games: "https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=1200&q=80",
-  musica: "https://images.unsplash.com/photo-1511379938547-c1f69419868d?auto=format&fit=crop&w=1200&q=80",
-  cafe: "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1200&q=80",
-};
 
 export default function Detalhes() {
   useThemeSettings();
@@ -87,7 +77,7 @@ export default function Detalhes() {
 
   const details = getEventDetailsPresentation(encontro);
   const url = details.locationVisible ? googleMapsDirectionsUrl(encontro.latitude, encontro.longitude) : null;
-  const photosToShow = currentPhotos.length ? currentPhotos : [encontro.imagemUrl || fallbackImageByTipo[encontro.tipo]].filter(Boolean);
+  const photosToShow = currentPhotos.length ? currentPhotos : [encontro.imagemUrl || eventCategories[encontro.tipo].cover].filter(Boolean);
   const local = [encontro.bairro, encontro.cidade].filter(Boolean).join(" · ");
   const isOwner = Boolean(encontro.isOwner);
   const isJoined = Boolean(encontro.isJoined);
@@ -150,7 +140,7 @@ export default function Detalhes() {
         </View>
         <View style={styles.intro}>
           <View style={styles.badges}>
-            <Text style={styles.badge}>{tipoLabel[encontro.tipo]}</Text>
+            <Text style={styles.badge}>{eventCategories[encontro.tipo].label}</Text>
             <Text style={styles.badge}>{encontro.preco === "gratis" ? "Grátis" : "Pago"}</Text>
             {encontro.isPrivate && <Text style={styles.badge}>Privado</Text>}
           </View>
@@ -201,6 +191,7 @@ export default function Detalhes() {
             <ScalePressable accessibilityRole="button" style={styles.secondary} disabled={isSubmitting} onPress={() => setCancelId(encontro.id)}><Text style={styles.danger}>Cancelar encontro</Text></ScalePressable>
           </> : !isOwner ? <ScalePressable accessibilityRole="button" style={styles.secondary} disabled={isSubmitting} onPress={() => void changeParticipation(false)}><Text style={styles.danger}>Cancelar participação</Text></ScalePressable> : details.unavailable && !encontro.isPrivate ? <Text style={styles.muted}>Este encontro não aceita mais alterações.</Text> : null}
         </View>}
+        {session.user && !isOwner && <SafetyReportButton targetType="event" targetId={encontro.id} label="Denunciar encontro" />}
       </Animated.View>
     </ScrollView>
     <View style={styles.footer}>

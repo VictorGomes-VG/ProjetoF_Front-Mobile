@@ -18,32 +18,16 @@ import { useEntranceAnimation } from "../hooks/useEntranceAnimation";
 import { friendsZoneTheme, useThemeSettings } from "../theme";
 import { MeetupHero } from "../../src/components/MeetupHero";
 
+import { categoryOrder, eventCategories } from "../data/eventCategories";
+
 type TipoFiltro = "todos" | EncontroTipo;
 type PrecoFiltro = "todos" | EncontroPreco;
 
-const labelTipo: Record<EncontroTipo, string> = {
-  esporte: "Esporte",
-  networking: "Networking",
-  games: "Games",
-  musica: "Música",
-  cafe: "Café",
-};
-
-const tipos: TipoFiltro[] = ["todos", "cafe", "esporte", "games", "musica", "networking"];
-const categoryIcons: Record<TipoFiltro, keyof typeof Ionicons.glyphMap> = {
-  todos: "apps-outline", esporte: "football-outline", networking: "people-outline",
-  games: "game-controller-outline", musica: "musical-notes-outline", cafe: "cafe-outline",
-};
+const tipos: TipoFiltro[] = ["todos", ...categoryOrder];
+const categoryIcons = Object.fromEntries([["todos", "apps-outline"], ...categoryOrder.map(key => [key, eventCategories[key].icon])]) as Record<TipoFiltro, keyof typeof Ionicons.glyphMap>;
 const precos: PrecoFiltro[] = ["todos", "gratis", "pago"];
 
-const labelTipoFiltro: Record<TipoFiltro, string> = {
-  todos: "Todos",
-  esporte: "Esporte",
-  networking: "Networking",
-  games: "Games",
-  musica: "Música",
-  cafe: "Café",
-};
+const labelTipoFiltro = Object.fromEntries([["todos", "Todos"], ...categoryOrder.map(key => [key, eventCategories[key].label])]) as Record<TipoFiltro, string>;
 
 const labelPrecoFiltro: Record<PrecoFiltro, string> = {
   todos: "Qualquer preço",
@@ -88,14 +72,6 @@ function distanceInKm(
   return earthRadiusKm * c;
 }
 
-const imageByTipo: Record<EncontroTipo, string> = {
-  esporte: "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=1200&q=80",
-  networking: "https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1200&q=80",
-  games: "https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=1200&q=80",
-  musica: "https://images.unsplash.com/photo-1511379938547-c1f69419868d?auto=format&fit=crop&w=1200&q=80",
-  cafe: "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=1200&q=80",
-};
-
 function CardEncontro({ item, index }: { item: Encontro; index: number }) {
   const styles = createStyles();
   const vagasRestantes = item.capacidade - item.participantes;
@@ -117,14 +93,14 @@ function CardEncontro({ item, index }: { item: Encontro; index: number }) {
             params: {
               id: item.id,
               nome: item.titulo,
-              tipo: labelTipo[item.tipo],
+              tipo: eventCategories[item.tipo].label,
               descricao: item.descricao,
             },
           })
         }
         pressedScale={0.985}
       >
-        <View style={styles.imageWrap}><Image accessible={false} source={{ uri: item.imagemUrl?.startsWith("http") ? item.imagemUrl : imageByTipo[item.tipo] }} style={styles.image} /><View style={styles.imageBadge}><Ionicons name={categoryIcons[item.tipo]} size={13} color="#153728" /><Text style={styles.imageBadgeText}>{labelTipo[item.tipo]}</Text></View></View>
+        <View style={styles.imageWrap}><Image accessible={false} source={{ uri: item.imagemUrl?.startsWith("http") ? item.imagemUrl : eventCategories[item.tipo].cover }} style={styles.image} /><View style={styles.imageBadge}><Ionicons name={categoryIcons[item.tipo]} size={13} color="#153728" /><Text style={styles.imageBadgeText}>{eventCategories[item.tipo].label}</Text></View></View>
         <View style={styles.cardBody}>
           <View style={styles.badgeRow}>
             <View style={[styles.badge, item.preco === "gratis" ? styles.badgeFree : styles.badgePaid]}>

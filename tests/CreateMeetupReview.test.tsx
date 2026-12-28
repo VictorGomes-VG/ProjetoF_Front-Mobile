@@ -4,7 +4,7 @@ import * as Location from "expo-location";
 import CriarEncontro from "../app/criar-encontro";
 import ScalePressable from "../app/components/ScalePressable";
 import { addEncontro } from "../app/data/encontrosStore";
-import { uploadEventPhotos } from "../app/services/friendZoneApi";
+import { fetchAvailableEventCategories, uploadEventPhotos } from "../app/services/friendZoneApi";
 import type { Encontro } from "../app/data/mockEncontros";
 
 jest.mock("react-native/Libraries/Modal/Modal", () => ({ default: jest.requireActual("react-native").View }));
@@ -18,7 +18,7 @@ jest.mock("../app/components/EventEmojiPicker", () => () => null);
 jest.mock("../app/data/authStore", () => ({ useAuthSession: () => ({ user: { fullName: "Marina", maxEventCapacity: 10 } }) }));
 jest.mock("../app/hooks/useUserLocation", () => ({ useUserLocation: () => ({ location: null }) }));
 jest.mock("../app/data/encontrosStore", () => ({ addEncontro: jest.fn() }));
-jest.mock("../app/services/friendZoneApi", () => ({ uploadEventPhotos: jest.fn() }));
+jest.mock("../app/services/friendZoneApi", () => ({ uploadEventPhotos: jest.fn(), fetchAvailableEventCategories: jest.fn().mockResolvedValue(["esporte", "networking", "games", "musica", "cafe", "role", "gastronomia", "natureza", "cultura", "cinema", "danca", "viagem", "outros", "mulheres"]) }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 
 function content(node: ReactTestInstance): string {
@@ -56,6 +56,24 @@ beforeEach(async () => {
   jest.mocked(Location.reverseGeocodeAsync).mockReset().mockResolvedValue([{ city: "São Paulo", district: "Pinheiros", street: "Rua dos Pinheiros", streetNumber: "220" }] as Awaited<ReturnType<typeof Location.reverseGeocodeAsync>>);
   jest.mocked(addEncontro).mockResolvedValue({ id: "created" } as Encontro);
   await act(async () => { screen = create(<CriarEncontro />); });
+});
+
+test("mostra Rolê quando a API libera a categoria", async () => {
+  expect(content(screen.root)).toContain("Rolê");
+  await press("Rolê");
+  expect(button("Rolê").props.accessibilityState).toEqual({ selected: true });
+});
+
+test("permite selecionar a categoria Mulheres quando liberada", async () => {
+  await press("Mulheres");
+  expect(button("Mulheres").props.accessibilityState).toEqual({ selected: true });
+});
+
+test("esconde novas categorias quando o servidor ainda não as libera", async () => {
+  jest.mocked(fetchAvailableEventCategories).mockResolvedValueOnce(["esporte", "networking", "games", "musica", "cafe"]);
+  await act(async () => { screen = create(<CriarEncontro />); });
+  expect(content(screen.root)).not.toContain("Rolê");
+  expect(content(screen.root)).toContain("Esporte");
 });
 
 test("tocar em um estabelecimento seleciona o ponto e preserva o nome no endereço", async () => {

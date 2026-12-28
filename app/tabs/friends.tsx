@@ -8,8 +8,10 @@ import * as ImagePicker from "expo-image-picker";
 import { useAuthSession } from "../data/authStore";
 import FriendProfile from "../components/FriendProfile";
 import CommunityRequestProfile from "../components/CommunityRequestProfile";
+import CommunityMembers, { MemberAvatar } from "../components/CommunityMembers";
+import SafetyReportButton from "../components/SafetyReportButton";
 import { friendsZoneTheme as theme } from "../theme";
-import { acceptFriend, blockFriend, fetchFriends, mediaUrl, uploadCommunityCover, openFriendChat, removeFriend, createGroup, decideGroupRequest, getGroup, groupEvents, groupMembers, groupRequests, listGroups, removeGroupMember, requestGroup, setGroupPermission, type FriendEntry, type Community, type CommunityEvent, type CommunityMember, type ParticipationRequest } from "../services/friendZoneApi";
+import { acceptFriend, blockFriend, fetchFriends, mediaUrl, uploadCommunityCover, openFriendChat, removeFriend, createGroup, decideGroupRequest, getGroup, groupEvents, groupMembers, groupRequests, listGroups, removeGroupMember, requestGroup, setGroupPermission, transferGroup, type FriendEntry, type Community, type CommunityEvent, type CommunityMember, type ParticipationRequest } from "../services/friendZoneApi";
 
 const normalize = (value: string) => value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
 const groupInterests = (value: string) => value.split(/[,;]+/).map(part => part.trim()).filter(Boolean);
@@ -33,6 +35,8 @@ export default function Friends() {
   const [groupLoadError, setGroupLoadError] = useState(false);
   const [selected, setSelected] = useState<Community | null>(null);
   const [members, setMembers] = useState<CommunityMember[]>([]);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [memberProfile, setMemberProfile] = useState<CommunityMember | null>(null);
   const [events, setEvents] = useState<CommunityEvent[]>([]);
   const [requests, setRequests] = useState<ParticipationRequest[]>([]);
   const [communityFilters, setCommunityFilters] = useState<{ discover: { search: string; category: string | null }; mine: { search: string; category: string | null } }>({ discover: { search: "", category: null }, mine: { search: "", category: null } });
@@ -91,6 +95,15 @@ export default function Friends() {
   const pendingFriends = friends.filter(friend => friend.status === "pending").sort((a, b) => Number(b.incoming) - Number(a.incoming));
   const acceptedFriends = friends.filter(friend => friend.status === "accepted");
   const owner = selected?.ownerId === session.user?.id;
+  function manageMember(member: CommunityMember) {
+    if (!selected) return;
+    Alert.alert(member.name, "Gerenciar participante", [
+      { text: member.canCreateEvents ? "Retirar permissão para criar encontros" : "Permitir criar encontros", onPress: () => void run(async () => { await setGroupPermission(selected.id, member.userId, !member.canCreateEvents); await openGroup(selected.id); }) },
+      { text: "Transferir comunidade", onPress: () => Alert.alert("Transferir comunidade?", `${member.name} será responsável pela comunidade e poderá gerenciá-la.`, [{ text: "Cancelar", style: "cancel" }, { text: "Transferir", onPress: () => void run(async () => { await transferGroup(selected.id, member.userId); await openGroup(selected.id); await refresh(); }) }]) },
+      { text: "Remover da comunidade", style: "destructive", onPress: () => Alert.alert("Remover pessoa?", `Remover ${member.name} da comunidade?`, [{ text: "Cancelar", style: "cancel" }, { text: "Remover", style: "destructive", onPress: () => void run(async () => { await removeGroupMember(selected.id, member.userId); await openGroup(selected.id); await refresh(); }) }]) },
+      { text: "Cancelar", style: "cancel" },
+    ]);
+  }
   const button = (label: string, onPress: () => void, secondary = false) => <Pressable disabled={busy} accessibilityRole="button" onPress={onPress} style={[styles.button, secondary && styles.secondaryButton, busy && { opacity: 0.6 }]}><Text style={secondary ? styles.secondaryText : styles.buttonText}>{label}</Text></Pressable>;
   const card = (g: Community) => <Pressable key={g.id} onPress={() => void run(() => openGroup(g.id))} style={styles.communityCard} accessibilityRole="button" accessibilityLabel={`${g.name}, ${g.memberCount} de ${g.capacity ?? 10} pessoas. Ver comunidade`}>
     <CommunityCover photoId={g.coverPhotoId} />
@@ -112,9 +125,9 @@ export default function Friends() {
     </View>
   </View>;
 
-  return <SafeAreaView style={styles.screen} edges={["top", "left", "right"]}>{friendProfile && <FriendProfile friend={friendProfile} onClose={() => setFriendProfile(null)} />}{requestProfile && selected && <CommunityRequestProfile communityId={selected.id} request={requestProfile} onClose={() => setRequestProfile(null)} />}<ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+  return <SafeAreaView style={styles.screen} edges={["top", "left", "right"]}>{selected && <CommunityMembers visible={membersOpen && !memberProfile && !friendProfile} members={members} ownerId={selected.ownerId} currentUserId={session.user?.id} onClose={() => setMembersOpen(false)} onProfile={setMemberProfile} onManage={manageMember} />}{selected && memberProfile && <CommunityRequestProfile communityId={selected.id} request={memberProfile} member onClose={() => setMemberProfile(null)} onOpenFriend={acceptedFriends.some(f => f.userId === memberProfile.userId) ? () => { const friend = acceptedFriends.find(f => f.userId === memberProfile.userId); setMemberProfile(null); if (friend) setFriendProfile(friend); } : undefined} />}{friendProfile && <FriendProfile friend={friendProfile} onClose={() => setFriendProfile(null)} />}{requestProfile && selected && <CommunityRequestProfile communityId={selected.id} request={requestProfile} onClose={() => setRequestProfile(null)} />}<ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     {!selected && <View style={styles.heading}><Text style={styles.eyebrow}>FRIENDSZONE</Text><Text accessibilityRole="header" style={styles.title}>{creating ? "Criar comunidade" : "Friends"}</Text><Text style={styles.muted}>Encontre sua turma e compartilhe bons momentos.</Text></View>}
-    {error && <View accessibilityLiveRegion="polite" style={styles.error}><Text style={styles.errorText}>{error}</Text></View>}
+    {error && <View accessibilityLiveRegion="polite" style={styles.error}><Text style={styles.errorText}>{error}</Text>{selected && <Pressable accessibilityRole="button" onPress={() => void run(() => openGroup(selected.id))} style={styles.retry}><Text style={styles.errorText}>Tentar novamente</Text></Pressable>}</View>}
     {busy && <ActivityIndicator color="#31542B" />}
     {creating ? <>
       {button("Voltar", () => { setCreating(false); setError(null); }, true)}
@@ -136,15 +149,23 @@ export default function Friends() {
         <View style={styles.communityHeroTop}><View style={styles.communityIcon}><Ionicons name="people" size={27} color="#193B24" /></View><Text style={styles.communityBadge}>{owner ? "SUA COMUNIDADE" : selected.isMember ? "VOCÊ PARTICIPA" : "COMUNIDADE"}</Text></View>
         <Text accessibilityRole="header" style={styles.communityTitle}>{selected.name}</Text>
         <Text style={styles.communityDescription}>{selected.description}</Text>
-        <View style={styles.heroMeta}><Ionicons name="people-outline" size={17} color="#D9E9D8" /><Text style={styles.heroMetaText}>{selected.memberCount} de 10 pessoas</Text></View>
+        <View style={styles.heroMeta}><Ionicons name="people-outline" size={17} color="#D9E9D8" /><Text style={styles.heroMetaText}>{selected.memberCount} de {selected.capacity ?? 10} pessoas</Text></View>
         <View style={styles.interests}>{groupInterests(selected.interests).map(interest => <View key={interest} style={styles.interestPill}><Text style={styles.interestText}>{interest}</Text></View>)}</View>
       </View>
+      {!owner && <SafetyReportButton targetType="community" targetId={selected.id} label="Denunciar comunidade" />}
       {!selected.isMember && (selected.requestStatus === "pending" ? <Text style={styles.muted}>Sua solicitação está aguardando aprovação.</Text> : button("Solicitar entrada", () => void run(async () => { await requestGroup(selected.id); await openGroup(selected.id); await refresh(); })))}
       {selected.isMember && <><View style={styles.sectionHeading}><View><Text style={styles.section}>Próximos encontros</Text><Text style={styles.muted}>Os momentos da sua comunidade</Text></View><View style={styles.countBadge}><Text style={styles.countText}>{events.length}</Text></View></View>
         {selected.canCreateEvents && button("Criar encontro da comunidade", () => router.push({ pathname: "/criar-encontro", params: { communityId: selected.id } }))}
         {events.length ? events.map(event => <Pressable accessibilityRole="button" key={event.id} style={styles.eventCard} onPress={() => router.push({ pathname: "/detalhes", params: { id: event.id } })}><View style={styles.eventEmoji}><Text style={{ fontSize: 25 }}>{event.pinEmoji || "📍"}</Text></View><View style={{ flex: 1, gap: 4 }}><Text style={styles.cardTitle}>{event.title}</Text><Text style={styles.eventDate}>{event.date.split("-").reverse().join("/")} · {event.time.slice(0, 5)}</Text><Text style={styles.muted}>{event.district}, {event.city} · {event.participants}/{event.capacity} pessoas</Text></View><Ionicons name="chevron-forward" size={19} color="#748178" /></Pressable>) : <View style={styles.emptyEvents}><View style={styles.emptyIcon}><Ionicons name="calendar-outline" size={25} color="#3B6838" /></View><Text style={styles.emptyTitle}>Ainda sem encontros por aqui</Text><Text style={styles.emptyText}>Quando houver um encontro da comunidade, ele vai aparecer neste espaço.</Text></View>}</>}
-      {owner && <><Text style={styles.section}>Solicitações</Text>{requests.length === 0 ? <Text style={styles.muted}>Nenhuma solicitação pendente.</Text> : requests.map(r => <View key={r.userId} style={styles.card}><Text style={styles.cardTitle}>{r.name}</Text><View style={styles.row}>{button("Ver perfil", () => setRequestProfile(r), true)}{button("Aprovar", () => void run(async () => { await decideGroupRequest(selected.id, r.userId, true); await openGroup(selected.id); await refresh(); }))}{button("Recusar", () => void run(async () => { await decideGroupRequest(selected.id, r.userId, false); await openGroup(selected.id); }), true)}</View></View>)}</>}
-      {selected.isMember && <><Text style={styles.section}>Pessoas</Text>{members.map(m => <View key={m.userId} style={styles.card}><Text style={styles.cardTitle}>{m.name}{m.userId === selected.ownerId ? " · Dono" : ""}</Text><Text style={styles.muted}>{m.canCreateEvents ? "Pode criar encontros" : "Membro"}</Text>{owner && m.userId !== selected.ownerId && <View style={styles.row}>{button(m.canCreateEvents ? "Retirar permissão" : "Permitir criar", () => void run(async () => { await setGroupPermission(selected.id, m.userId, !m.canCreateEvents); await openGroup(selected.id); }), true)}{button("Remover", () => Alert.alert("Remover pessoa?", `Remover ${m.name} da comunidade?`, [{ text: "Cancelar", style: "cancel" }, { text: "Remover", style: "destructive", onPress: () => void run(async () => { await removeGroupMember(selected.id, m.userId); await openGroup(selected.id); await refresh(); }) }]), true)}</View>}</View>)}{!owner && session.user && button("Sair da comunidade", () => Alert.alert("Sair da comunidade?", "Você continuará com acesso aos encontros nos quais já participa.", [{ text: "Cancelar", style: "cancel" }, { text: "Sair", style: "destructive", onPress: () => void run(async () => { await removeGroupMember(selected.id, session.user!.id); await openGroup(selected.id); await refresh(); }) }]), true)}</>}
+      {owner && <><View style={styles.sectionHeading}><View><Text style={styles.section}>Solicitações</Text><Text style={styles.muted}>Pessoas que querem fazer parte</Text></View><View style={styles.countBadge}><Text style={styles.countText}>{requests.length}</Text></View></View>{requests.length === 0 ? <Text style={styles.muted}>Nenhuma solicitação pendente.</Text> : requests.map(r => <View key={r.userId} style={styles.card}><View style={styles.row}><View style={styles.requestAvatar}><Ionicons name="person-outline" size={20} color="#315E31" /></View><View><Text style={styles.cardTitle}>{r.name}</Text><Text style={styles.muted}>Quer entrar na comunidade</Text></View></View><View style={styles.row}>{button("Ver perfil", () => setRequestProfile(r), true)}{button("Aprovar", () => void run(async () => { await decideGroupRequest(selected.id, r.userId, true); await openGroup(selected.id); await refresh(); }))}{button("Recusar", () => void run(async () => { await decideGroupRequest(selected.id, r.userId, false); await openGroup(selected.id); }), true)}</View></View>)}</>}
+      {selected.isMember && <>
+        <View style={styles.sectionHeading}><View><Text style={styles.section}>Participantes</Text><Text style={styles.muted}>Conheça as pessoas da comunidade</Text></View><View style={styles.countBadge}><Text style={styles.countText}>{members.length}</Text></View></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Ver todos os participantes" onPress={() => setMembersOpen(true)} style={styles.membersPreview}>
+          <View style={styles.avatarStack}>{members.slice(0, 4).map(m => <View key={m.userId} style={styles.avatarOverlap}><MemberAvatar member={m} size={42} /></View>)}</View>
+          <View style={{ flex: 1 }}><Text style={styles.cardTitle}>Ver participantes</Text><Text style={styles.muted}>{selected.memberCount} de {selected.capacity ?? 10} pessoas</Text></View><Ionicons name="chevron-forward" size={20} color="#748178" />
+        </Pressable>
+        {!owner && session.user && button("Sair da comunidade", () => Alert.alert("Sair da comunidade?", "Você continuará com acesso aos encontros nos quais já participa.", [{ text: "Cancelar", style: "cancel" }, { text: "Sair", style: "destructive", onPress: () => void run(async () => { await removeGroupMember(selected.id, session.user!.id); await openGroup(selected.id); await refresh(); }) }]), true)}
+      </>}
     </> : <>
       <View accessibilityRole="tablist" style={styles.tabs}>
         {([{ key: "communities", label: "Comunidades", icon: "people-outline" }, { key: "friends", label: "Amigos", icon: "heart-outline" }] as const).map(tab => <Pressable key={tab.key} accessibilityRole="tab" accessibilityLabel={tab.label} accessibilityState={{ selected: activeTab === tab.key }} onPress={() => setActiveTab(tab.key)} style={[styles.tab, activeTab === tab.key && styles.tabActive]}><Ionicons name={tab.icon} size={19} color={activeTab === tab.key ? "#173B24" : theme.colors.textMuted} /><Text style={[styles.tabText, activeTab === tab.key && styles.tabTextActive]}>{tab.label}</Text>{tab.key === "friends" && pendingFriends.some(friend => friend.incoming) && <View style={styles.tabDot} />}</Pressable>)}
@@ -181,6 +202,8 @@ export default function Friends() {
 }
 
 const styles = StyleSheet.create({
+  requestAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: theme.colors.primarySoft, alignItems: "center", justifyContent: "center" },
+  membersPreview: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 22, padding: 16, flexDirection: "row", alignItems: "center", gap: 14 }, avatarStack: { flexDirection: "row", paddingLeft: 7 }, avatarOverlap: { marginLeft: -7, borderWidth: 2, borderColor: theme.colors.surface, borderRadius: 30 },
   screen: { flex: 1, backgroundColor: theme.colors.background }, content: { padding: 20, paddingBottom: 120, gap: 12 },
   tabs: { flexDirection: "row", backgroundColor: "#EAF3E1", padding: 4, borderRadius: 18, gap: 4 }, tab: { flex: 1, minHeight: 48, borderRadius: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 }, tabActive: { backgroundColor: "#FFFFFF", elevation: 2 }, tabText: { color: theme.colors.textMuted, fontSize: 14, fontWeight: "700" }, tabTextActive: { color: "#173B24" }, tabDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#315E31" },
   communityTabs: { flexDirection: "row", gap: 8 }, communityTab: { flex: 1, minHeight: 48, paddingHorizontal: 8, borderRadius: 15, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6 }, communityTabActive: { backgroundColor: "#E5F5D4", borderColor: "#315E31" }, communityTabText: { color: theme.colors.textMuted, fontSize: 13, fontWeight: "700", flexShrink: 1, textAlign: "center" }, communityTabTextActive: { color: "#244D28" },

@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { type Encontro, type NovoEncontroInput } from "../data/mockEncontros";
+import { isEventCategory } from "../data/eventCategories";
 import { isDeploymentApiUrl } from "../../src/utils/apiEnvironment";
 import { normalizePersonalRating, type PersonalRating } from "../../src/utils/personalRating";
 
@@ -94,7 +95,7 @@ export type AuthPayload = {
 export type UpdateProfileInput = Pick<UserProfile, "fullName" | "city" | "bio" | "interests">;
 
 export type ParticipationRequest = { userId: string; name: string; createdAtUtc: string };
-export type FriendEntry = { userId: string; name: string; profilePhotoId: string | null; status: "pending" | "accepted"; incoming: boolean; eventId: string };
+export type FriendEntry = { userId: string; name: string; profilePhotoId: string | null; status: "pending" | "accepted"; incoming: boolean; eventId: string | null };
 export type ProfileExtras = { instagram: string; shareInstagramWithFriends: boolean; photos: string[] };
 export async function fetchProfileExtras(userId: string) { return requestJson<ProfileExtras>(`/api/profile/${encodeURIComponent(userId)}/extras`, { auth: true }); }
 export async function saveProfileExtras(instagram: string, shareInstagramWithFriends: boolean) { return requestJson<void>("/api/profile/extras", { auth: true, method: "PUT", body: JSON.stringify({ instagram, shareInstagramWithFriends }) }); }
@@ -117,7 +118,7 @@ export type EventAnnouncement = { id: string; eventId: string; message: string; 
 export async function fetchEventAnnouncements(eventId: string) { return requestJson<EventAnnouncement[]>(`/api/events/${encodeURIComponent(eventId)}/announcements`, { auth: true }); }
 export async function publishEventAnnouncement(eventId: string, message: string) { return requestJson<EventAnnouncement>(`/api/events/${encodeURIComponent(eventId)}/announcements`, { auth: true, method: "POST", body: JSON.stringify({ message }) }); }
 export type Community = { id: string; name: string; description: string; interests: string; ownerId: string; coverPhotoId?: string | null; memberCount: number; isMember: boolean; requestStatus: string | null; canCreateEvents?: boolean; capacity?: number };
-export type CommunityMember = { userId: string; name: string; canCreateEvents: boolean };
+export type CommunityMember = { userId: string; name: string; canCreateEvents: boolean; profilePhotoId?: string | null };
 export type CommunityRequestProfile = { userId: string; name: string; profilePhotoId: string | null; city: string; bio: string; interests: string[] };
 export type CommunityEvent = { id: string; title: string; date: string; time: string; district: string; city: string; pinEmoji: string; participants: number; capacity: number };
 export async function listGroups(search = "") { return requestJson<Community[]>(`/api/communities?search=${encodeURIComponent(search)}`, { auth: true }); }
@@ -128,9 +129,11 @@ export async function groupMembers(id: string) { return requestJson<CommunityMem
 export async function groupEvents(id: string) { return requestJson<CommunityEvent[]>(`/api/communities/${encodeURIComponent(id)}/events`, { auth: true }); }
 export async function groupRequests(id: string) { return requestJson<ParticipationRequest[]>(`/api/communities/${encodeURIComponent(id)}/requests`, { auth: true }); }
 export async function getCommunityRequestProfile(id: string, userId: string) { return requestJson<CommunityRequestProfile>(`/api/communities/${encodeURIComponent(id)}/requests/${encodeURIComponent(userId)}/profile`, { auth: true }); }
+export async function getCommunityMemberProfile(id: string, userId: string) { return requestJson<CommunityRequestProfile>(`/api/communities/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}/profile`, { auth: true }); }
 export async function decideGroupRequest(id: string, userId: string, approved: boolean) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/requests/${encodeURIComponent(userId)}/decision`, { auth: true, method: "POST", body: JSON.stringify({ approved }) }); }
 export async function setGroupPermission(id: string, userId: string, canCreateEvents: boolean) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}/event-permission`, { auth: true, method: "PUT", body: JSON.stringify({ canCreateEvents }) }); }
 export async function removeGroupMember(id: string, userId: string) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, { auth: true, method: "DELETE" }); }
+export async function transferGroup(id: string, userId: string) { return requestJson<void>(`/api/communities/${encodeURIComponent(id)}/transfer`, { auth: true, method: "POST", body: JSON.stringify({ userId }) }); }
 export type AttendanceStatus = { confirmed: boolean; word: string | null; wordPending: boolean; presenceVerified?: boolean; presenceRequested?: boolean; canRequestPresence?: boolean };
 export async function getAttendance(eventId: string) { return requestJson<AttendanceStatus>(`/api/events/${encodeURIComponent(eventId)}/attendance`, { auth: true }); }
 export async function confirmAttendance(eventId: string) { return requestJson<AttendanceStatus>(`/api/events/${encodeURIComponent(eventId)}/attendance/confirm`, { auth: true, method: "POST" }); }
@@ -159,6 +162,9 @@ export async function registerPushDevice(token: string, sessionToken: string) {
 export async function revokeRemoteSession(sessionToken: string) {
   await requestJson<void>("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${sessionToken}` } });
 }
+export async function deactivateAccount() {
+  await requestJson<void>("/api/account/deactivation", { auth: true, method: "POST" });
+}
 
 export type UserNotice = { id: string; eventId: string; chatConversationId?: string | null; message: string; createdAtUtc: string; readAtUtc: string | null };
 export type ChatSummary = { id: string; eventId: string | null; otherUserId: string | null; title: string; profilePhotoId?: string | null; canSend: boolean; unread: number; lastMessageAtUtc: string | null };
@@ -180,6 +186,14 @@ export async function markNoticeRead(id: string) {
 export async function reportEvent(id: string, reason: string) {
   await requestJson<void>(`/api/events/${id}/reports`, { auth: true, method: "POST", body: JSON.stringify({ reason }) });
 }
+
+export type SafetyTarget = "event" | "community" | "user" | "message";
+export type SafetyReport = { id: string; targetType: SafetyTarget; targetId: string; reason: string; status: string; createdAtUtc: string; context: string | null };
+export async function reportSafety(targetType: SafetyTarget, targetId: string, reason: string) { return requestJson<{ message: string }>("/api/safety/reports", { auth: true, method: "POST", body: JSON.stringify({ targetType, targetId, reason }) }); }
+export async function safetyAdminAccess() { return requestJson<{ isAdmin: boolean }>("/api/safety/reports/access", { auth: true }); }
+export async function listSafetyReports() { return requestJson<SafetyReport[]>("/api/safety/reports", { auth: true }); }
+export async function resolveSafetyReport(id: string, status: "resolved" | "dismissed") { return requestJson<void>(`/api/safety/reports/${encodeURIComponent(id)}`, { auth: true, method: "PUT", body: JSON.stringify({ status }) }); }
+export async function takeSafetyAction(id: string, action: "remove-message" | "suspend-user" | "cancel-event") { return requestJson<void>(`/api/safety/reports/${encodeURIComponent(id)}/action`, { auth: true, method: "POST", body: JSON.stringify({ action }) }); }
 
 export type EditEventInput = { version: number; title: string; description: string; date: string; time: string; capacity: number; address: string; latitude: number; longitude: number };
 
@@ -289,7 +303,7 @@ function normalizeEncontro(item: EventApiResponse): Encontro {
     hostUserId: item.hostUserId,
     titulo: item.title,
     descricao: item.description,
-    tipo: item.category,
+    tipo: isEventCategory(item.category) ? item.category : "outros",
     comunidadeTags: item.communityTags,
     preco: item.pricing,
     data: item.date,
@@ -490,6 +504,11 @@ export async function fetchMyEvents() {
   };
 }
 
+export async function fetchAvailableEventCategories(): Promise<string[]> {
+  const result = await requestJson<{ categories: string[] }>("/api/events/filters");
+  return Array.isArray(result.categories) ? result.categories : [];
+}
+
 export async function loginWithPassword(email: string, password: string) {
   const response = await requestJson<AuthTokenApiResponse>("/api/auth/login", {
     method: "POST",
@@ -497,6 +516,17 @@ export async function loginWithPassword(email: string, password: string) {
   });
 
   return normalizeAuthPayload(response);
+}
+
+export async function authenticateGoogle(idToken: string, birthDate?: string): Promise<AuthPayload | null> {
+  const response = await requestJson<AuthTokenApiResponse | { requiresBirthDate: true }>("/api/auth/google", {
+    method: "POST", body: JSON.stringify({ idToken, birthDate }),
+  });
+  return "requiresBirthDate" in response ? null : normalizeAuthPayload(response);
+}
+
+export async function linkGoogle(idToken: string) {
+  await requestJson<void>("/api/auth/google/link", { auth: true, method: "POST", body: JSON.stringify({ idToken }) });
 }
 
 export async function registerUser(input: {
@@ -516,6 +546,9 @@ export async function registerUser(input: {
 export async function requestPasswordReset(email: string) {
   await requestJson("/api/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) });
 }
+
+export async function requestAccountDeletion(email: string) { return requestJson<{ message: string }>("/api/account/deletion/request", { method: "POST", body: JSON.stringify({ email }) }); }
+export async function confirmAccountDeletion(code: string) { return requestJson<void>("/api/account/deletion/confirm", { method: "POST", body: JSON.stringify({ code }) }); }
 
 export async function resetPassword(token: string, password: string) {
   await requestJson<void>("/api/auth/reset-password", { method: "POST", body: JSON.stringify({ token, password }) });

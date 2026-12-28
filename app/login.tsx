@@ -3,7 +3,8 @@ import { ActivityIndicator, Animated, Image, KeyboardAvoidingView, Platform, Pre
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
-import { login, register, useAuthSession } from "./data/authStore";
+import { login, loginWithGoogleToken, register, useAuthSession } from "./data/authStore";
+import { obtainGoogleIdToken } from "./services/googleSignIn";
 import { hydrateEncontros, resetEncontrosState } from "./data/encontrosStore";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { parseBirthDate } from "./utils/birthDate";
@@ -25,6 +26,8 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [validationError, setValidationError] = useState("");
+  const [googleToken, setGoogleToken] = useState<string | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const passwordField = useRef<TextInput>(null);
   const formMotion = useEntranceAnimation({ delay: 60, duration: 340, distance: 12, scaleFrom: 1 });
 
@@ -66,6 +69,21 @@ export default function Login() {
     }
   }
 
+  async function handleGoogle() {
+    if (googleBusy) return;
+    setGoogleBusy(true); setValidationError("");
+    try {
+      const token = googleToken ?? await obtainGoogleIdToken();
+      if (!token) return;
+      const date = googleToken ? parseBirthDate(birthDate) : undefined;
+      if (googleToken && !date) { setValidationError("Informe uma data válida. Você precisa ter pelo menos 18 anos."); return; }
+      const signedIn = await loginWithGoogleToken(token, date ?? undefined);
+      if (!signedIn) { setGoogleToken(token); return; }
+      setGoogleToken(null); resetEncontrosState(); await hydrateEncontros(true); router.replace("/tabs/buscar");
+    } catch (error) { setValidationError(error instanceof Error ? error.message : "Não foi possível continuar com o Google."); }
+    finally { setGoogleBusy(false); }
+  }
+
   return <SafeAreaView style={styles.safe}>
     <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.page}>
@@ -83,6 +101,8 @@ export default function Login() {
             <Text style={styles.cardTitle}>{isRegisterMode ? "Vamos começar?" : "Que bom ter você aqui"}</Text>
             <Text style={styles.cardSubtitle}>{isRegisterMode ? "Conte um pouco sobre você para encontrar sua turma." : "Entre na sua conta para descobrir o que acontece perto de você."}</Text>
           </View>
+          {googleToken ? <View style={styles.field}><Text style={styles.label}>Para concluir, informe sua data de nascimento</Text><TextInput accessibilityLabel="Data de nascimento para Google" value={birthDate} onChangeText={text => { const digits = text.replace(/\D/g, "").slice(0, 8); setBirthDate(digits.replace(/^(\d{2})(\d)/, "$1/$2").replace(/^(\d{2}\/\d{2})(\d)/, "$1/$2")); clearError(); }} keyboardType="number-pad" placeholder="DD/MM/AAAA" style={styles.input} /><Text style={styles.fieldHint}>Você precisa ter pelo menos 18 anos.</Text><Pressable accessibilityRole="button" onPress={() => { setGoogleToken(null); setValidationError(""); }}><Text style={styles.forgotText}>Cancelar cadastro com Google</Text></Pressable></View> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel={googleToken ? "Concluir cadastro com Google" : "Continuar com Google"} disabled={googleBusy || session.isLoading} onPress={() => void handleGoogle()} style={styles.googleButton}>{googleBusy ? <ActivityIndicator color={colors.secondary} /> : <><Ionicons name="logo-google" size={20} color={colors.text} /><Text style={styles.googleText}>{googleToken ? "Concluir cadastro com Google" : "Continuar com Google"}</Text></>}</Pressable>
           {isRegisterMode ? <View style={styles.fields}>
             <View style={styles.field}><Text style={styles.label}>Nome completo</Text><TextInput accessibilityLabel="Nome completo" value={fullName} onChangeText={(text) => { setFullName(text); clearError(); }} style={styles.input} placeholder="Como podemos chamar você?" placeholderTextColor={colors.textMuted} autoCapitalize="words" autoComplete="name" /></View>
             <View style={styles.field}><Text style={styles.label}>Data de nascimento</Text><View style={styles.passwordWrap}><TextInput accessibilityLabel="Data de nascimento" value={birthDate} onChangeText={(text) => { const digits = text.replace(/\D/g, "").slice(0, 8); clearError(); setBirthDate(digits.replace(/^(\d{2})(\d)/, "$1/$2").replace(/^(\d{2}\/\d{2})(\d)/, "$1/$2")); }} keyboardType="number-pad" placeholder="DD/MM/AAAA" placeholderTextColor={colors.textMuted} style={styles.passwordInput} />{Platform.OS !== "web" && <Pressable accessibilityRole="button" accessibilityLabel="Selecionar data de nascimento" onPress={() => setShowDatePicker(true)} style={styles.eyeButton}><Ionicons name="calendar-outline" size={21} color={colors.textMuted} /></Pressable>}</View><Text style={styles.fieldHint}>Você precisa ter pelo menos 18 anos.</Text></View>
@@ -133,6 +153,8 @@ function createStyles() {
   error: { color: colors.danger, fontSize: 13, lineHeight: 19, fontWeight: "600" },
   primaryButton: { minHeight: 54, borderRadius: 14, backgroundColor: colors.action, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
   primaryText: { color: colors.onAction, fontSize: 15, fontWeight: "800" },
+  googleButton: { minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+  googleText: { color: colors.text, fontSize: 15, fontWeight: "700" },
   disabled: { opacity: 0.65 },
   forgotButton: { alignItems: "center", justifyContent: "center", minHeight: 40, marginTop: -8 },
   forgotText: { color: colors.secondary, fontSize: 13, fontWeight: "700" },

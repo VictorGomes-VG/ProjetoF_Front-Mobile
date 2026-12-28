@@ -1,4 +1,5 @@
-export type EncontroTipo = "esporte" | "networking" | "games" | "musica" | "cafe";
+import type { EncontroTipo } from "./eventCategories";
+export type { EncontroTipo } from "./eventCategories";
 
 export type EncontroPreco = "gratis" | "pago";
 

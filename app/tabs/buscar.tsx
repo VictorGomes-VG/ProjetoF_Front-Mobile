@@ -20,36 +20,23 @@ import { groupMapPoints } from "../../src/utils/mapClusters";
 import { mapActionOrder, meetupDateLabel } from "../../src/utils/mapMeetupPresentation";
 import type { Region } from "react-native-maps";
 
+import { categoryOrder, eventCategories } from "../data/eventCategories";
+
 type TipoFiltro = "todos" | EncontroTipo;
 type PrecoFiltro = "todos" | EncontroPreco;
 type CalendarTarget = "inicio" | "fim";
 
-const tipos: TipoFiltro[] = ["todos", "cafe", "esporte", "games", "musica", "networking"];
+const tipos: TipoFiltro[] = ["todos", ...categoryOrder];
 const precos: PrecoFiltro[] = ["todos", "gratis", "pago"];
 const distanceOptionsKm = [2, 5, 10, 20, 50];
 const weekDays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sab"];
 
-const labelsTipo: Record<TipoFiltro, string> = {
-  todos: "Todos",
-  esporte: "Esporte",
-  networking: "Networking",
-  games: "Games",
-  musica: "Música",
-  cafe: "Café",
-};
+const labelsTipo = Object.fromEntries([["todos", "Todos"], ...categoryOrder.map(key => [key, eventCategories[key].label])]) as Record<TipoFiltro, string>;
 
 const labelsPreco: Record<PrecoFiltro, string> = {
   todos: "Qualquer preço",
   gratis: "Grátis",
   pago: "Pago",
-};
-
-const corPorTipo: Record<EncontroTipo, string> = {
-  esporte: "#21A365",
-  networking: "#F26B5E",
-  games: "#B85FCF",
-  musica: "#F97316",
-  cafe: "#A56C43",
 };
 
 function parseIsoDate(value: string) {
@@ -284,13 +271,13 @@ export default function Buscar() {
         {grupos.map((grupo) => grupo.items.length === 1 ? (() => { const encontro = grupo.items[0]; return (
           <Marker
             key={encontro.id}
-            pinColor={corPorTipo[encontro.tipo]}
+            pinColor={eventCategories[encontro.tipo].color}
             coordinate={{ latitude: encontro.latitude, longitude: encontro.longitude }}
             onPress={(event) => { event.stopPropagation(); setSelectedId(encontro.id); setPainelExpandido(false); }}
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <View style={styles.pinWrap}>
-              <View style={[styles.customPin, { backgroundColor: corPorTipo[encontro.tipo] }]}>
+              <View style={[styles.customPin, { backgroundColor: eventCategories[encontro.tipo].color }]}>
                 <Text style={{ fontSize: 19 }} accessibilityLabel={`${encontro.pinEmoji || "📍"} ${encontro.titulo}`}>{encontro.pinEmoji || "📍"}</Text>
               </View>
             </View>

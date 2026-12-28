@@ -2,8 +2,8 @@ import { resetDiscoveryFilters, useDiscoveryFilter } from "../app/data/discovery
 jest.mock("react", () => ({ useSyncExternalStore: jest.fn((_subscribe, snapshot) => snapshot()) }));
 beforeEach(resetDiscoveryFilters);
 test("two consumers share filters and reset clears session preferences", () => {
-  useDiscoveryFilter("tipoFiltro")[1]("esporte");
-  expect(useDiscoveryFilter("tipoFiltro")[0]).toBe("esporte");
+  useDiscoveryFilter("tipoFiltro")[1]("role");
+  expect(useDiscoveryFilter("tipoFiltro")[0]).toBe("role");
   resetDiscoveryFilters();
   expect(useDiscoveryFilter("tipoFiltro")[0]).toBe("todos");
 });

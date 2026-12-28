@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { availableThemes, friendsZoneTheme, setThemePreference, useThemeSettings } from "../theme";
 import ScalePressable from "../components/ScalePressable";
+import { safetyAdminAccess } from "../services/friendZoneApi";
 
 type MenuItem = {
   label: string;
@@ -27,6 +28,8 @@ function SectionRow({ item }: { item: MenuItem }) {
 export default function Menu() {
   const themeState = useThemeSettings();
   const [themeModalOpen, setThemeModalOpen] = useState(false);
+  const [isSafetyAdmin, setIsSafetyAdmin] = useState(false);
+  useEffect(() => { let active = true; void safetyAdminAccess().then(value => { if (active) setIsSafetyAdmin(value.isAdmin); }).catch(() => {}); return () => { active = false; }; }, []);
 
   async function handleThemeChange(themeId: (typeof availableThemes)[number]["id"]) {
     if (themeId === themeState.currentThemeName) {
@@ -70,6 +73,10 @@ export default function Menu() {
   ];
 
   const settingsItems: MenuItem[] = [
+    { label: "Desativar conta temporariamente", icon: "pause-circle-outline", onPress: () => router.push("/desativar-conta") },
+    { label: "Excluir conta", icon: "trash-outline", onPress: () => router.push("/excluir-conta") },
+    { label: "Segurança e convivência", icon: "shield-outline", onPress: () => router.push("/seguranca") },
+    ...(isSafetyAdmin ? [{ label: "Moderação", icon: "shield-checkmark-outline" as const, onPress: () => router.push("/moderacao") }] : []),
     {
       label: "Informacoes pessoais",
       icon: "person-outline",
